@@ -1047,6 +1047,117 @@ restano 21, le iscrizioni che lo nominano non si muovono. Dopo il
 rollback: 22 righe, zero archiviate.
 
 
+### «Il tasto non funzionava»: la contabilità della master non contava la merce (29/11/2026)
+
+Il titolare: «ieri la master Andrea Paura non è riuscita a mettere pagato
+nella scheda della contabilità corso di un allievo. L'allievo ha pagato e
+il tasto non funzionava». E poi, sul rimedio: «sistema la faccenda del
+totale inclusi i prodotti».
+
+**IL TASTO NON SI È ROTTO: NON C'ERA.** L'unico tasto con cui una master
+segna «pagato» sta nella pagina **Contabilità Classe**, e quella tessera
+compare solo dove l'ufficio ha acceso **A.C.M.** su quella edizione.
+Sulla sua classe di ieri — LAMIN IND SOPRA+IKE a Napoli del 28/11, una
+sola iscritta, saldo 395 € in contanti — A.C.M. è **spento**, e lo era
+già ieri: su quella riga non è passata nessuna scrittura né ieri né oggi.
+
+**E il server lo conferma: da lei non è arrivato niente.** In tutta la
+giornata le aperture di una Contabilità Classe sono state **due** e le
+pressioni del tasto **tre**, tutte e tre riuscite (risposta `true`,
+quattro byte) — ed erano di un'altra classe, il MICRO BASE di Roma di
+ELIA CITO: alle 08:14, 08:15 e 08:16, tre allieve segnate incassate, e in
+archivio ci sono tutte e tre con `saldo_incassato_il` del 28/11. Su
+`iscritti` non è passata **nessuna** altra scrittura, di nessun tipo.
+Quindi il meccanismo funziona; quello che mancava era il tasto sulla sua
+schermata. **Lei se l'aspettava** perché ce l'ha avuto: A.C.M. era acceso
+sulle sue classi del 20/09, 10/10, 23/10, 24/10 e 15/11, ed è spento sul
+21/11, sul 28/11 e su tutte e otto le sue classi di gennaio-marzo. In
+archivio è spento su **104 classi su 138**. **Chi tiene l'interruttore
+resta l'ufficio, e questa è una decisione del titolare del 10/09/2026**
+(«quella pagina mostra quanto ha pagato ogni allievo: è l'ufficio a
+decidere quando la master può vederla, edizione per edizione»): non è
+stata toccata.
+
+**MA MISURANDO È VENUTO FUORI UN BUCO VERO, e quello è stato chiuso.**
+Dal 25/11/2026 «quanto questo allievo deve dare al corso» lo dice una
+funzione sola, `daIncassareAlCorsoDi`: saldo + modelle + dermografo
+pagato col corso + materiale prenotato. Le pagine dentro l'app erano
+state sistemate quel giorno; **questa, che è l'unica che la master ha
+davvero in mano, no** — il conto era lo stesso, ma `master_vista` non
+mandava i campi del dermografo e del materiale. È la trappola del
+16/11/2026 scritta in jsonb: **chiave assente = colonna non chiesta**.
+Non dà nessun errore — arriva `undefined`, il conto lo legge come zero, e
+la pagina mostra con sicurezza una cifra più bassa di quella vera.
+
+Cosa costava, sulla classe che parte domani (**PMU BASE ROMA del 30/11**,
+A.C.M. acceso, master ANDREA PAURA): **GIUSEPPA PENNINO** deve dare 390
+di saldo + 60 di modella + **650 di dermografo «con il corso»** + 60 di
+aghi prenotati = **1.160 €**. La contabilità della master diceva **450**.
+Settecentodieci euro che non si vedevano, e dentro c'è una macchina che
+il pacco porta in aula: esattamente il rischio che il titolare aveva
+nominato il 25/11 — «si rischia che non venga pagato il dermografo ma
+venga ugualmente consegnato».
+
+**E c'era un secondo effetto, peggiore del numero sbagliato: a zero la
+fascia NON SI PREME.** È giusto che non si prema (segnare «incassato» una
+cifra che non esiste non vuol dire niente), ma un allievo la cui unica
+cifra da incassare era il dermografo o il materiale si presentava con
+«Da incassare 0,00», senza nessun tasto e senza nessuna spiegazione. Il
+tasto non è che non funzionava: non c'era, e la pagina non lo diceva.
+
+Quattro cose, e ognuna è un modo in cui questo si vedeva o non si vedeva:
+
+- **le dieci chiavi della merce** (migrazione `20261129120000`, applicata,
+  nessun dato toccato): dermografo e materiale arrivano alla pagina, e con
+  essi il totale giusto e le due righe lette **voce per voce** in «Dati
+  operativi», col prezzo e col metodo — che è la forma scelta dal titolare
+  il 25/11 («non potevi elencare i prodotti in alto in colonna?»);
+- **costi, sconti e imponibili restano fuori**, ed è il patto di questa
+  pagina dal 17/09/2026: solo i campi che la pagina disegna. Una prova
+  pretende che `dermografo_imponibile`, `dermografo_sconto` e
+  `dermografo_prezzo_listino` non compaiano mai lì dentro;
+- **la fascia dice cosa c'è dentro la cifra** («comprende il dermografo e
+  il materiale prenotato: l'elenco è qui sopra, voce per voce»), la stessa
+  riga che la scheda dell'ufficio porta dal 25/11, e a zero si legge
+  **«Nulla da saldare»** invece di «Da incassare 0,00»;
+- **il tasto che non riesce lo dice.** Qui c'era un `return` muto
+  (`if (error || data !== true) return;`): la fascia restava rossa e chi
+  aveva premuto non poteva sapere se il gesto fosse arrivato. Davanti a
+  dei soldi appena incassati di persona è il peggio che questa pagina
+  possa fare — si riprova, si conclude che «il tasto non funziona», e
+  l'incasso resta non segnato senza che nessuno lo sappia. Un `false`
+  della funzione adesso si legge per quello che è: questo link non
+  raggiunge più quell'allievo (token rigenerato, o allievo spostato di
+  classe), ricarica la pagina.
+
+**Provato sul database vero**: dopo la migrazione il totale di GIUSEPPA
+PENNINO che la funzione serve alla pagina fa **1.160**; era 450.
+
+Prove in `prove/contabilita-master-conta-la-merce.test.jsx` (10), sui
+numeri veri di quella classe: il conto e i suoi bordi (la merce già
+pagata che esce dal totale, il dermografo comprato a parte che non è
+denaro della classe), la pagina **montata e premuta** — il totale, le due
+voci con i loro prezzi, la frase, il tasto che scrive esattamente
+`{token, iscritto, true}`, il `false` che si legge, lo zero che non si
+preme — e la **guardia** che rilegge la migrazione.
+
+**Provate rosse tutte e quattro**, un pezzo per volta. E la prima dice la
+cosa che vale oltre questo caso: togliendo le dieci chiavi dalla funzione
+cade **soltanto la guardia**, mentre le nove prove montate restano verdi —
+perché il componente mostra fedelmente quello che gli arriva. È la stessa
+famiglia del 19/11 e del 28/11: **il difetto sta nel collegamento, e lì
+arrivano solo le guardie che rileggono il codice.**
+
+**Resta da sapere, e non si corregge da qui.** Due iscritte di quella
+classe — MARZIA PIA LABANCA e FABRINA FORNACIARI — non hanno **nessun
+saldo scritto in scheda**, quindi il loro totale è zero e la fascia non
+si preme nemmeno adesso: lì non manca un tasto, manca il dato, e lo
+scrive l'ufficio. E sulla scheda convivono due cifre che parlano del
+corso: la riga «Importo da pagare al corso», che è la **quota saldo**
+(390), e la fascia in fondo, che è il **totale** da incassare (1.160). La
+seconda richiama la prima, ma se un giorno si legge come una
+contraddizione va rinominata la riga, non il totale.
+
 ### La cassa contanti si legge un mese alla volta (28/10/2026)
 
 Deciso dal titolare: chi usa la cassa non deve leggere «quanto è entrato

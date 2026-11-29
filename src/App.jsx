@@ -39040,9 +39040,12 @@ export function SchedaData({ ruoloUtente, venditoreLoggato = null, chiOpera = ""
 
 // ---------- App principale ----------
 // ---------- Vista master: pagina pubblica di sola lettura per richiedere i pagamenti ----------
-function VistaMaster({ param, onEsci = null }) {
+export function VistaMaster({ param, onEsci = null }) {
   const [dati, setDati] = useState(null);
   const [errore, setErrore] = useState(false);
+  // l'incasso che NON e' stato scritto, e su quale allievo: vedi
+  // `toggleIncassato` qui sotto
+  const [nonSegnato, setNonSegnato] = useState(null);
   const isMobile = useIsMobile();
 
   // Il link porta un token, non piu' corso/citta'/data: quello vecchio era
@@ -39083,12 +39086,30 @@ function VistaMaster({ param, onEsci = null }) {
   async function toggleIncassato(i) {
     const token = decodeURIComponent(param || "").trim();
     const nuovoValore = !i.incassato;
+    setNonSegnato(null);
     const { data, error } = await supabase.rpc("master_segna_incassato", {
       p_token: token,
       p_iscritto: i.id,
       p_valore: nuovoValore,
     });
-    if (error || data !== true) return;
+    // UN TASTO CHE NON RIESCE DEVE DIRLO (29/11/2026). Qui c'era un
+    // `return` muto: la fascia restava rossa com'era e chi aveva premuto
+    // non poteva sapere se il gesto fosse arrivato. Davanti a dei soldi
+    // appena incassati di persona e' il peggio che questa pagina possa
+    // fare — si riprova, si conclude che "il tasto non funziona", e
+    // l'incasso resta non segnato senza che nessuno lo sappia.
+    if (error) {
+      setNonSegnato({ id: i.id, testo: `Non sono riuscito a segnare l'incasso: ${testoErrore(error)}. Riprova.` });
+      return;
+    }
+    // `false` dalla funzione vuol dire che questo link non raggiunge piu'
+    // quell'allievo: token rigenerato, oppure l'allievo e' stato spostato
+    // in un'altra classe. In tutti e due i casi la pagina in mano e'
+    // vecchia, e la cosa utile da dire e' come rimediare.
+    if (data !== true) {
+      setNonSegnato({ id: i.id, testo: "Non sono riuscito a segnare l'incasso: questo link non raggiunge piu' questo allievo. Ricarica la pagina, e se non basta chiedi all'ufficio il link aggiornato della classe." });
+      return;
+    }
     setDati((prev) => ({
       ...prev,
       iscritti: prev.iscritti.map((x) => (x.id === i.id ? { ...x, incassato: nuovoValore } : x)),
@@ -39178,6 +39199,7 @@ function VistaMaster({ param, onEsci = null }) {
                     niente da premere — segnare "incassato" una cifra che
                     non esiste non vuol dire niente. */}
                 <div
+                  data-incasso={i.id}
                   onClick={nienteDaIncassare ? undefined : () => toggleIncassato(i)}
                   style={{
                     display: "flex", alignItems: "center", justifyContent: nienteDaIncassare ? "flex-end" : "space-between", gap: 12,
@@ -39188,9 +39210,28 @@ function VistaMaster({ param, onEsci = null }) {
                 >
                   <div style={{ minWidth: 0, textAlign: nienteDaIncassare ? "right" : "left" }}>
                     <div style={{ ...fontBody, fontSize: isMobile ? 13 : 11, fontWeight: 700, color: colore, textTransform: "uppercase", letterSpacing: 0.6, whiteSpace: "nowrap" }}>
-                      {i.incassato ? "Incassato" : "Da incassare"}
+                      {/* a zero non c'e' niente da incassare, e "Da
+                          incassare 0,00" si legge come una cosa in
+                          sospeso proprio dove il conto e' chiuso: qui la
+                          fascia non si preme, e il nome deve dire lo
+                          stato invece dell'operazione che non serve
+                          (stessa frase della Contabilita' classe) */}
+                      {nienteDaIncassare ? "Nulla da saldare" : i.incassato ? "Incassato" : "Da incassare"}
                     </div>
                     <div style={{ ...fontBody, fontSize: isMobile ? 30 : 22, fontWeight: 800, color: colore, whiteSpace: "nowrap", lineHeight: 1.1 }}>{euroScheda(daIncassare)}</div>
+                    {/* LA FASCIA DICE QUANTO, NON COSA, e dentro quella
+                        cifra ci puo' essere della merce da consegnare:
+                        l'elenco e' qui sopra, voce per voce. Chi legge
+                        solo il totale deve saperlo — e' la stessa riga
+                        che la scheda dell'ufficio porta dal 25/11. */}
+                    {(materialeDaIncassareDi(i) > 0 || dermografoDaIncassareDi(i) > 0) && !i.incassato && (
+                      <div style={{ ...fontBody, fontSize: isMobile ? 12.5 : 11.5, fontWeight: 700, color: colore, marginTop: 4, whiteSpace: "normal", lineHeight: 1.35 }}>
+                        comprende {[
+                          dermografoDaIncassareDi(i) > 0 ? "il dermografo" : null,
+                          materialeDaIncassareDi(i) > 0 ? "il materiale prenotato" : null,
+                        ].filter(Boolean).join(" e ")}: l'elenco è qui sopra, voce per voce
+                      </div>
+                    )}
                   </div>
                   {!nienteDaIncassare && (
                     <span style={{
@@ -39204,6 +39245,11 @@ function VistaMaster({ param, onEsci = null }) {
                     </span>
                   )}
                 </div>
+                {nonSegnato?.id === i.id && (
+                  <div style={{ ...fontBody, fontSize: isMobile ? 13 : 12, fontWeight: 700, color: "#C0392B", marginTop: 8, whiteSpace: "normal", lineHeight: 1.35 }}>
+                    {nonSegnato.testo}
+                  </div>
+                )}
               </div>
             </div>
           );
