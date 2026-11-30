@@ -24,7 +24,12 @@
 //   'coda'   = in fondo alla pagina, dopo il footer.
 // ---------------------------------------------------------------------
 if ( ! defined( 'ELITEDERMA_BARRA_DA' ) )     { define( 'ELITEDERMA_BARRA_DA', '2026-11-19T00:00:00+01:00' ); }
-if ( ! defined( 'ELITEDERMA_BARRA_A' ) )      { define( 'ELITEDERMA_BARRA_A',  '2026-12-01T23:59:59+01:00' ); }
+// CHIUSA L'1/12/2026, insieme al popup e al coupon: «black26» e' scaduto
+// stanotte (WooCommerce scade un codice a mezzanotte del giorno scritto
+// in `date_expires`), quindi dall'1/12 la striscia annunciava una
+// promozione che al carrello non esisteva piu'. Le tre date dicono
+// adesso la stessa cosa.
+if ( ! defined( 'ELITEDERMA_BARRA_A' ) )      { define( 'ELITEDERMA_BARRA_A',  '2026-12-01T00:00:00+01:00' ); }
 if ( ! defined( 'ELITEDERMA_BARRA_TESTO' ) )  { define( 'ELITEDERMA_BARRA_TESTO', 'ELITEDERMA BLACK FRIDAY dal 19/11 al 01/12' ); }
 if ( ! defined( 'ELITEDERMA_BARRA_DOVE' ) )   { define( 'ELITEDERMA_BARRA_DOVE', 'header' ); }
 // quanti secondi impiega la scritta a fare un giro intero. Piu' alto =

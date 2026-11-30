@@ -26,7 +26,17 @@ const SLIDE = [
   { id: "s9", corso_id: "co2", tipo: "link", url: "https://canva.link/lam", ordine: 0 },
 ];
 
-const oggi = new Date().toISOString().slice(0, 10);
+// OGGI SI PRENDE DALLE PARTI LOCALI, come fa `dataOggiStr()` nel
+// codice, e non da `toISOString()`. Questa prova fissa la classe a
+// OGGI: con la data in UTC, fra mezzanotte e l'una di notte italiana
+// «oggi» qui era ancora ieri, la finestra delle slide risultava chiusa
+// e la prova accusava il codice di un guasto che non c'era (rossa
+// l'1/12/2026 alle 00:40). Non e' una data a calendario, e scade allo
+// stesso modo: un'ora al giorno.
+const oggi = (() => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+})();
 const CD_IN_CORSO = { id: "cd1", corso_id: "co1", location_id: "lo1", data_inizio: oggi, data_fine: oggi };
 const CD_PASSATA = { id: "cd2", corso_id: "co1", location_id: "lo1", data_inizio: "2026-01-10", data_fine: "2026-01-11" };
 

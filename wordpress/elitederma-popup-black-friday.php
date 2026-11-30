@@ -25,7 +25,15 @@
 // ---------------------------------------------------------------------
 if ( ! defined( 'ELITEDERMA_BF_ID' ) )      { define( 'ELITEDERMA_BF_ID', 'black26' ); }
 if ( ! defined( 'ELITEDERMA_BF_DA' ) )      { define( 'ELITEDERMA_BF_DA', '2026-11-19T00:00:00+01:00' ); }
-if ( ! defined( 'ELITEDERMA_BF_A' ) )       { define( 'ELITEDERMA_BF_A',  '2026-12-01T23:59:59+01:00' ); }
+// CHIUSA L'1/12/2026. La finestra finiva alle 23:59 di oggi, ma il
+// coupon sul sito e' stato fatto scadere stamattina su richiesta del
+// titolare: WooCommerce scade un codice a MEZZANOTTE del giorno scritto
+// in `date_expires`, quindi «black26» non sconta piu' da stanotte e
+// l'ultimo giorno buono e' stato il 30/11. Un riquadro che continuasse a
+// regalare un codice rifiutato al carrello e' peggio di nessun riquadro:
+// la discussione arriva alla cassa. Le due date dicono adesso la stessa
+// cosa, ed e' l'unica forma in cui restano vere.
+if ( ! defined( 'ELITEDERMA_BF_A' ) )       { define( 'ELITEDERMA_BF_A',  '2026-12-01T00:00:00+01:00' ); }
 if ( ! defined( 'ELITEDERMA_BF_CODICE' ) )  { define( 'ELITEDERMA_BF_CODICE', 'BLACK26' ); }
 if ( ! defined( 'ELITEDERMA_BF_TITOLO' ) )  { define( 'ELITEDERMA_BF_TITOLO', 'Black Friday' ); }
 // «FINO AL» e non «20%»: il codice fa il venti pieno su gran parte del

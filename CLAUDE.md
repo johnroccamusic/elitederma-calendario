@@ -1158,6 +1158,73 @@ corso: la riga «Importo da pagare al corso», che è la **quota saldo**
 seconda richiama la prima, ma se un giorno si legge come una
 contraddizione va rinominata la riga, non il totale.
 
+### Il Black Friday è chiuso, e lo era in un posto su tre (01/12/2026)
+
+Il titolare: «accertati che il codice sconto del black Friday sia
+terminato e non funzioni più sul sito web». Non era terminato.
+
+**MISURATO PRIMA DI TOCCARE NIENTE, e la misura è il carrello.** Il
+coupon `black26` in archivio era **`stato: attivo` con
+`valido_fino_a` NULLO** — nessuna scadenza, né da noi né sul sito — e lo
+specchio dei coupon (`woo_coupon`) è fermo al **16/10/2026**, cioè a
+prima che quel codice nascesse: da lì non si poteva sapere niente. La
+risposta vera l'ha data un **carrello di prova sulla Store API**, lo
+stesso gesto del 20/11 sulla batteria Horus: Glucan-Age aggiunto,
+`BLACK26` applicato, **88,64 € → 72,97 €, 12,84 € di sconto**. Il codice
+scontava, dodici giorni dopo il Black Friday.
+
+**E ANNUNCIARLO NON È SCONTARLO: sono tre cose, e vivono in tre posti.**
+Il codice sta su WooCommerce; il **popup** e la **barra scorrevole** sono
+due snippet su WordPress, e tutti e due erano **nella pagina servita ai
+clienti** (`ed-barra` e `ed-bf` nell'HTML della home, chiesta con un
+parametro in coda per aggirare la cache). Spegnere il codice e lasciare i
+due riquadri è il peggio dei mondi: il popup regala un codice che il
+carrello rifiuta, e **la discussione arriva alla cassa** — che è la
+ragione per cui il 19/11 il testo diceva «fino al 20%» e non «20%».
+
+**Il codice è stato fatto scadere, non cancellato**, con
+`woo-aggiorna-coupon` (`validoFinoA: "2026-12-01"`): prima il sito, poi
+noi, che è l'ordine scritto in quella funzione — il sito è quello che
+sconta davvero. **WooCommerce scade un codice a MEZZANOTTE del giorno
+scritto** in `date_expires`, quindi l'ultimo giorno buono resta il 30/11
+e da stanotte non sconta più. Cancellarlo avrebbe portato via anche la
+storia di una campagna che ha venduto.
+
+**Riprovato sul carrello**, perché una scrittura riuscita non è una
+prova: `BLACK26` e `black26` tornano ora **«Il codice promozionale
+"black26" è scaduto»**, carrello senza sconto.
+
+**Le tre date adesso dicono la stessa cosa.** Popup e barra finivano alle
+**23:59:59 dell'1/12**, cioè si sarebbero spenti da sé stanotte — e la
+finestra la decide l'orologio di chi guarda, non il server, quindi
+nessuna cache da svuotare. Ma fra la mezzanotte in cui il codice è morto
+e le 23:59 restavano ventiquattro ore in cui i due riquadri promettevano
+uno sconto che non esisteva. Portate tutte e due a **`2026-12-01T00:00:00+01:00`**,
+con il perché scritto accanto alla riga.
+
+**E QUELLO CHE RESTA DA FARE NON SI PUÒ FARE DA QUI, ed è lo stesso
+limite di sempre:** gli snippet vivono in Code Snippets su WordPress,
+dove da qui non si scrive — le chiavi WooCommerce toccano prodotti,
+ordini e coupon, non codice, e il ponte `wp-gestisci-menu` sa fare solo
+i menù. Quindi **il repo è avanti al sito**: i due `.json` rigenerati si
+importano da Snippets → Importa (il nome combacia con quelli installati,
+o l'importazione ne crea un secondo accanto), oppure — ed è un tocco
+solo — si **spengono i due snippet** dal pannello. Finché non si fa una
+delle due, i riquadri restano in pagina fino a stanotte. **Il codice
+invece è già chiuso**, e quella è la parte che costa soldi.
+
+**Una prova rossa trovata per strada, e non era di questo lavoro.**
+`prove/piu-slide-per-corso.test.jsx` fissa la classe a **oggi** e
+calcolava oggi con `toISOString()`, cioè **in UTC**, mentre il codice lo
+calcola dalle parti locali (`dataOggiStr()`): alle 00:40 italiane «oggi»
+nella prova era ancora ieri, la finestra delle slide risultava chiusa e
+la prova accusava il codice di un guasto che non c'era. Verificata rossa
+anche **senza** le modifiche di stasera, prima di correggerla. È la
+sorella della lezione del 16/11 e del 23/11 — **una data scritta a
+calendario in una prova è una prova con una scadenza** — e questa scadeva
+un'ora al giorno, che è il modo peggiore: rossa solo per chi lavora di
+notte.
+
 ### I contanti di ieri si segnano oggi: due giorni di coda sul tasto (30/11/2026)
 
 Seguito immediato del punto qui sopra. Accesa A.C.M. sulle otto classi
