@@ -1158,6 +1158,83 @@ corso: la riga «Importo da pagare al corso», che è la **quota saldo**
 seconda richiama la prima, ma se un giorno si legge come una
 contraddizione va rinominata la riga, non il totale.
 
+### I contanti di ieri si segnano oggi: due giorni di coda sul tasto (30/11/2026)
+
+Seguito immediato del punto qui sopra. Accesa A.C.M. sulle otto classi
+future di ANDREA PAURA, restava il caso che l'aveva fatta scattare: i
+**395 € in contanti di MARIAROSARIA VITALE**, incassati in aula il 28/11,
+che il 30/11 non avevano più nessun posto dove essere segnati. Il
+titolare: «mi devi sbloccare quella classe per far registrare ad Andrea
+Paura i soldi del corso anche se la classe è finita. Che ne so,
+**spostati 2 giorni** la possibilità di inserire i soldi sulle classi».
+
+**La finestra si chiudeva con l'ultimo giorno di lezione**, e il motivo
+per cui è sbagliato si legge in una riga: **l'incasso avviene in aula, la
+registrazione avviene quando ci si siede.** Sono due momenti diversi, e
+fra i due ci sta una notte. Una master che incassa alle 19 di sabato e
+apre l'app domenica mattina trova una pagina che non c'è più — e i soldi
+li ha in mano lei.
+
+**ADESSO LA FINESTRA HA UNA CODA DI DUE GIORNI**: apre tre giorni prima
+dell'inizio (com'era) e si chiude due giorni dopo `data_fine`. Sul caso
+vero i due giorni **coprono esattamente oggi** — 28 + 2 = 30 novembre —
+quindi non è servita nessuna eccezione a mano: la regola che il titolare
+ha dettato apre quella classe adesso e **la chiude da sé domani**, che è
+poi quello che aveva chiesto («poi magari domani la stacchi»).
+
+**E SI CHIUDE DA SÉ, che è la parte che conta.** Nessun lavoro notturno
+che passi a spegnere gli interruttori rimasti aperti, e niente che
+qualcuno debba ricordarsi di staccare: un permesso concesso «solo per
+oggi» e tolto a mano è un permesso che resta aperto per sempre, perché
+chi l'ha dato il giorno dopo ha altro da fare.
+
+**IL CONTO STA IN UN POSTO SOLO**, ed è la metà del lavoro che non si
+vede: `ultimoGiornoAcm(data_fine)` la leggono **tutti e due i lati** — la
+scheda della master (`acmNellaFinestra`) e l'interruttore dell'ufficio
+(`acmScaduto`, che decide anche se il tasto A.C.M. si può ancora
+premere). Con due confronti separati l'ufficio avrebbe letto «si è chiuso
+da solo» mentre lei aveva il tasto davanti, e **nessuno dei due avrebbe
+saputo quale dei due aveva ragione**. Era già scritto due volte prima di
+oggi: è quello che rende questa correzione una riga sola invece di due.
+
+**UN CORSO FINITO STA NELLO STORICO, e per due giorni il tasto era
+lì dentro.** Un corso passa nello storico il giorno dopo la fine — e
+deve, perché prima restava fra i prossimi per cinque giorni e la master
+leggeva «in programma» su un corso già fatto. Ma con la coda esiste per
+due giorni un corso **con la contabilità ancora aperta in un'altra
+linguetta**: il tasto c'è e non si trova, perché si guarda «Prossimi
+corsi». È lo stesso modo di mancare di «il tasto non funzionava» — non
+mancava, non era dove si guardava. Adesso la dashboard lo **dice in tutte
+e due le viste**, nominando il corso e fino a quando («LAMIN IND
+SOPRA+IKE del 28/11/2026 — fino al 30/11/2026»), con il tocco **«Aprilo
+in Storico →»** che porta là. Compare **solo quando è vero**: una riga che
+c'è sempre si impara a saltare.
+
+**L'interruttore non si allarga, ed è il patto del 10/09/2026.** La coda
+sposta **quando** la finestra si chiude, non **a chi** si apre: senza
+A.C.M. acceso su quella edizione non si vede niente, né prima, né
+durante, né nei due giorni dopo. Una prova lo inchioda.
+
+**Controllato che il server accetti la scrittura**, perché un tasto che
+compare e un server che rifiuta sarebbero peggio di niente:
+`master_segna_incassato` non guarda nessuna data e non guarda A.C.M. —
+cerca la classe dal token e scrive. Quindi la coda vive tutta nella
+pagina, e non è servita nessuna migrazione.
+
+Prove in `prove/contabilita-master-due-giorni-di-coda.test.jsx` (15), sui
+numeri veri di quella classe: la somma che non inciampa sul cambio di
+mese né di anno, i sei bordi uno per uno (quattro giorni prima no, tre
+sì, l'ultimo giorno di lezione sì, il primo e il secondo di coda sì, il
+terzo no), la finestra che **non** è il permesso, e la scheda **montata e
+premuta** nei quattro casi. **Provate rosse tutte e due le guardie**:
+rimettendo `oggiStr <= data_fine` nella scheda cadono tre prove (due
+montate e la guardia), e rimettendo il confronto vecchio nell'ufficio
+cade quella che pretende che i due lati chiudano lo stesso giorno — cioè
+il difetto che nessuna prova montata vedrebbe.
+
+**Acceso A.C.M. anche sulla classe del 28/11**, che era spenta: senza
+l'interruttore la coda non avrebbe mostrato niente.
+
 ### La cassa contanti si legge un mese alla volta (28/10/2026)
 
 Deciso dal titolare: chi usa la cassa non deve leggere «quanto è entrato
