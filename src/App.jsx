@@ -13545,6 +13545,51 @@ function slideDisponibiliPer(corsoData, oggiStr = dataOggiStr()) {
   return oggiStr >= addGiorni(corsoData.data_inizio, -GIORNI_ANTICIPO_SLIDE) && oggiStr <= corsoData.data_fine;
 }
 
+// LA FINESTRA DI A.C.M., E I DUE GIORNI DI CODA (30/11/2026).
+//
+// Il tasto «Contabilita' Classe» della master vive in una finestra: apre
+// TRE GIORNI PRIMA dell'inizio — per darle il tempo di imparare la
+// pagina con calma, invece di vederla per la prima volta con un allievo
+// davanti che sta pagando — e si chiude DUE GIORNI DOPO la fine del
+// corso.
+//
+// La coda e' una decisione del titolare del 30/11/2026, nata da un caso
+// vero: una master ha incassato 395 euro in contanti il giorno del
+// corso, e il giorno dopo non aveva piu' dove segnarli perche' la
+// finestra si chiudeva con l'ultimo giorno di lezione. L'incasso avviene
+// in aula, la registrazione avviene quando ci si siede: sono due momenti
+// diversi, e fra i due ci sta una notte.
+//
+// PERCHE' DUE GIORNI E NON UN'ECCEZIONE A MANO. Questa pagina dice
+// quanto ha pagato ogni allievo, e il permesso resta dell'ufficio
+// (decisione del 10/09/2026). Due giorni bastano a chiudere i conti di
+// una classe, e si chiudono DA SE': nessun lavoro notturno che passi a
+// spegnere gli interruttori rimasti aperti, e niente che qualcuno debba
+// ricordarsi di staccare — che e' l'unico modo in cui un permesso
+// concesso «solo per oggi» resta aperto per sempre.
+//
+// L'INTERRUTTORE NON SI ALLARGA. La coda sposta QUANDO la finestra si
+// chiude, non a chi si apre: senza A.C.M. acceso su quella edizione non
+// si vede niente, ne' prima, ne' durante, ne' nei due giorni dopo.
+export const GIORNI_ANTICIPO_ACM = 3;
+export const GIORNI_CODA_ACM = 2;
+
+// l'ultimo giorno in cui la master puo' ancora segnare gli incassi di
+// quella classe. Lo leggono tutti e due i lati — la scheda della master
+// e l'interruttore dell'ufficio — perche' due conti diversi vorrebbero
+// dire un tasto che c'e' mentre l'ufficio legge «si e' chiuso da solo».
+export function ultimoGiornoAcm(dataFine) {
+  return dataFine ? addGiorni(dataFine, GIORNI_CODA_ACM) : null;
+}
+
+// la finestra, estremi compresi. Non guarda l'interruttore: dice solo se
+// SIAMO NEL TEMPO, e chi chiama ci mette accanto il permesso.
+export function acmNellaFinestra(corsoData, oggiStr = dataOggiStr()) {
+  if (!corsoData?.data_inizio || !corsoData?.data_fine) return false;
+  return oggiStr >= addGiorni(corsoData.data_inizio, -GIORNI_ANTICIPO_ACM)
+    && oggiStr <= ultimoGiornoAcm(corsoData.data_fine);
+}
+
 // Il tasto che la master vede sulla scheda del corso, uno per PDF. Il
 // collegamento non e' scritto nell'HTML: si chiede al momento del clic e
 // vale cinque minuti. Un link che vive nella pagina e' un link che si
@@ -13995,22 +14040,17 @@ function CardDataMaster({ corsoData, corso, loc, hotelAssociato, iscrittiEdizion
   // incassa: giusto per chi la pagina la sa gia' usare, inutile per chi la
   // vede per la prima volta proprio mentre ha un allievo davanti che paga.
   // Tre giorni di anticipo servono a guardarla con calma — i numeri ci sono
-  // gia', sono gli acconti incassati finora.
+  // gia', sono gli acconti incassati finora — e due giorni di coda servono
+  // a segnare in pace i contanti incassati l'ultimo giorno.
   //
-  // L'interruttore resta dell'ufficio: senza A.C.M. acceso su QUESTA
-  // edizione non si vede niente, ne' prima ne' durante. L'anticipo non
-  // allarga il permesso, sposta solo quando comincia a valere.
-  const GIORNI_ANTICIPO_ACM = 3;
-  const apreAcm = (() => {
-    const d = new Date(`${corsoData.data_inizio}T06:00:00`);
-    d.setDate(d.getDate() - GIORNI_ANTICIPO_ACM);
-    return d;
-  })();
+  // La finestra la decide `acmNellaFinestra`, in un posto solo (vedi la
+  // sua spiegazione): qui accanto ci sta il permesso, che resta
+  // dell'ufficio — senza A.C.M. acceso su QUESTA edizione non si vede
+  // niente, ne' prima ne' durante ne' dopo.
   const contabilitaVisibile = !!onApriContabilita
     && !!corsoData.token_master
     && !!corsoData.acm_attivo
-    && oggiStr <= corsoData.data_fine
-    && new Date() >= apreAcm;
+    && acmNellaFinestra(corsoData, oggiStr);
 
   const kit = conteggioKitEdizione(iscrittiEdizione);
   const divisoreVerticale = <span style={{ width: 1, alignSelf: "stretch", background: CREAM_BORDER, flexShrink: 0 }} />;
@@ -15629,6 +15669,19 @@ function PaginaDashboardMaster({ master, corsi, location, corsiDate, hotel, iscr
     [sueInTutto, oggiStr]
   );
   const dateInVista = vistaCorsiMaster === "storico" ? storicoDate : prossimeDate;
+  // I CORSI CHIUSI CHE HANNO ANCORA LA CONTABILITA' APERTA (30/11/2026).
+  //
+  // Un corso finito passa nello storico lo stesso giorno — e deve, o la
+  // master leggerebbe «in programma» su un corso gia' fatto (vedi sopra).
+  // Ma la finestra di A.C.M. dura due giorni di piu', quindi per due
+  // giorni esiste un corso su cui si possono ancora segnare gli incassi
+  // e che si trova in un'altra linguetta. Il tasto c'e' e non si
+  // troverebbe: e' lo stesso modo di mancare di «il tasto non
+  // funzionava» — non mancava, non era dove si guardava.
+  const chiusiDaIncassare = useMemo(
+    () => storicoDate.filter((cd) => cd.acm_attivo && cd.token_master && acmNellaFinestra(cd, oggiStr)),
+    [storicoDate, oggiStr],
+  );
   // Inventario Post Corso: eleggibile un corso in corso o finito da al
 
   // quale coupon corrisponde a un codice (per distinguere, sulla raccolta
@@ -16260,6 +16313,29 @@ function PaginaDashboardMaster({ master, corsi, location, corsiDate, hotel, iscr
             <div style={{ ...fontBody, fontSize: 12.5, color: MUTED, marginBottom: 16 }}>
               {vistaCorsiMaster === "storico" ? "I corsi già fatti, dal più recente." : "Data, località e biglietti di viaggio già caricati."}
             </div>
+            {/* detto in tutte e due le viste, e per una ragione diversa in
+                ognuna: in «Prossimi corsi» dice dove andare a cercare, in
+                «Storico» dice che quel tasto non resta per sempre. Compare
+                solo quando e' vero: una riga che c'e' sempre si impara a
+                saltare. */}
+            {chiusiDaIncassare.length > 0 && (
+              <div style={{ ...fontBody, fontSize: 12.5, color: NAVY, background: "#FBF3E4", border: `1px solid ${CREAM_BORDER}`, borderRadius: 12, padding: "10px 12px", marginBottom: 16, lineHeight: 1.45 }}>
+                <b>{chiusiDaIncassare.length === 1 ? "Un corso appena concluso" : `${chiusiDaIncassare.length} corsi appena conclusi`}</b>: gli incassi si possono ancora segnare.
+                {chiusiDaIncassare.map((cd) => (
+                  <div key={cd.id} style={{ marginTop: 4 }}>
+                    {(corsoById[cd.corso_id]?.nome || "").toUpperCase()} del {fmtData(cd.data_inizio)} — fino al {fmtData(ultimoGiornoAcm(cd.data_fine))}
+                  </div>
+                ))}
+                {vistaCorsiMaster !== "storico" && (
+                  <button
+                    onClick={() => setVistaCorsiMaster("storico")}
+                    style={{ ...fontBody, fontSize: 12.5, fontWeight: 700, color: NAVY, background: "transparent", border: "none", padding: 0, marginTop: 6, textDecoration: "underline", cursor: "pointer" }}
+                  >
+                    Aprilo in Storico →
+                  </button>
+                )}
+              </div>
+            )}
             {dateInVista.length === 0 ? (
               <div style={{ ...cardStyle, color: MUTED, ...fontBody, fontSize: 13 }}>{vistaCorsiMaster === "storico" ? "Nessun corso concluso finora." : "Nessun corso in programma al momento."}</div>
             ) : dateInVista.map((cd) => (
@@ -35834,20 +35910,27 @@ export function SchedaData({ ruoloUtente, venditoreLoggato = null, chiOpera = ""
   // Il tasto compare nella dashboard della master TRE GIORNI PRIMA
   // dell'inizio, non la mattina stessa: serve a darle il tempo di
   // imparare la pagina con calma, invece di vederla per la prima volta
-  // con un allievo davanti che sta pagando.
+  // con un allievo davanti che sta pagando. E resta DUE GIORNI DOPO la
+  // fine del corso, perche' i contanti si incassano in aula e si segnano
+  // quando ci si siede (30/11/2026).
   //
-  // Si spegne da solo alla fine del corso, ma senza nessun lavoro notturno
-  // che passi a chiudere gli interruttori rimasti aperti: dopo data_fine
-  // non viene piu' considerato valido (vedi acmValido). Un permesso che
-  // scade da se' non si dimentica acceso.
-  const acmScaduto = dataOggiStr() > corsoData.data_fine;
+  // Si spegne da solo, senza nessun lavoro notturno che passi a chiudere
+  // gli interruttori rimasti aperti: passata la finestra non viene piu'
+  // considerato valido. Un permesso che scade da se' non si dimentica
+  // acceso.
+  //
+  // LA DATA LA DECIDE `ultimoGiornoAcm`, la stessa che legge la scheda
+  // della master: con due conti separati l'ufficio leggerebbe «chiuso»
+  // mentre lei ha il tasto davanti — e nessuno dei due saprebbe quale
+  // dei due ha ragione.
+  const acmScaduto = dataOggiStr() > ultimoGiornoAcm(corsoData.data_fine);
   const acmAcceso = !!corsoData.acm_attivo && !acmScaduto;
   async function commutaAcm() {
-    if (acmScaduto) { setMsg("Il corso e' finito: l'accesso alla contabilita' per la master si e' chiuso da solo."); return; }
+    if (acmScaduto) { setMsg(`Sono passati piu' di ${GIORNI_CODA_ACM} giorni dalla fine del corso: l'accesso alla contabilita' per la master si e' chiuso da solo il ${fmtData(ultimoGiornoAcm(corsoData.data_fine))}. Gli incassi di questa classe li segna l'ufficio dalla scheda dell'allievo.`); return; }
     const { error } = await supabase.from("corsi_date").update({ acm_attivo: !corsoData.acm_attivo }).eq("id", corsoData.id);
     if (error) { setMsg("Errore: " + testoErrore(error)); return; }
     setMsg(!corsoData.acm_attivo
-      ? "A.C.M. acceso: la master vede la contabilita' di questa classe da tre giorni prima dell'inizio e fino alla fine del corso."
+      ? `A.C.M. acceso: la master vede la contabilita' di questa classe da tre giorni prima dell'inizio e fino al ${fmtData(ultimoGiornoAcm(corsoData.data_fine))}, due giorni dopo la fine del corso.`
       : "A.C.M. spento: la master non vede piu' la contabilita' di questa classe.");
     ricarica(["corsi_date"]);
   }
