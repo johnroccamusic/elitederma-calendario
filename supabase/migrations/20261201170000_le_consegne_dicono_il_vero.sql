@@ -41,7 +41,8 @@
 -- Oggi alle 16:08 un lotto di cento mail e' stato rifiutato in blocco con
 -- «Resend 422: Invalid `to` field. The email address contains non-ASCII
 -- characters», e tutte e cento sono state segnate «non riuscita». Il
--- colpevole era UNO: `fa<e accentata>.stefania@gmail.com`. Novantanove persone
+-- colpevole era UNO: un indirizzo con una «e» accentata prima della
+-- chiocciola. Novantanove persone
 -- raggiungibili dichiarate irraggiungibili, e fuori da quella campagna
 -- per sempre, perche' «fallita» non torna in coda.
 --
@@ -58,7 +59,7 @@ as $$
 $$;
 
 comment on function public.email_spedibile(text) is
-  'Falso per un indirizzo che Resend rifiuta a prescindere: forma sbagliata, caratteri fuori ASCII (la è di faè.stefania@gmail.com), virgole o punti e virgola che spezzerebbero il campo "to". Non dice che la casella esiste: dice che la richiesta non e'' nemmeno spedibile.';
+  'Falso per un indirizzo che Resend rifiuta a prescindere: forma sbagliata, caratteri fuori ASCII (la è di un indirizzo con una «è» accentata prima della chiocciola), virgole o punti e virgola che spezzerebbero il campo "to". Non dice che la casella esiste: dice che la richiesta non e'' nemmeno spedibile.';
 
 -- 2. IL LOTTO NON SI PORTA DIETRO UN INDIRIZZO IMPOSSIBILE -----------
 --

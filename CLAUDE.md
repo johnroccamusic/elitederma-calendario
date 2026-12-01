@@ -1248,6 +1248,156 @@ versione di stamattina, che non conosce `apri`): finché non lo è, «Apri
 copia firmata» su un contratto senza copia risponde che la richiesta non
 parte.
 
+### Le consegne dicono il vero, e «non lo sappiamo» è un esito (01/12/2026)
+
+Il titolare: «vedi se i dati di consegna delle email sono aggiornati e
+costruisci un sistema infallibile che dice sempre il vero su mail
+consegnate e non».
+
+**NON ERANO AGGIORNATI, misurato prima di toccare niente.**
+
+| | |
+|---|---|
+| avvisi di Resend di quel giorno fermi in `email_eventi_orfani` | **93**, nessuno applicato |
+| di quelli, con la riga già pronta | **79** — 71 consegne e **8 RIMBALZI** |
+| righe ferme su «spedita» dal 24/11 | **150** (la prima riletta su Resend: **consegnata**) |
+
+**Perché il cassetto non si svuotava**, ed è la lezione che vale oltre
+questo caso: dal 25/11 `email-eventi` **mette da parte** l'avviso che
+arriva prima della sua riga (giusto), e ad applicarlo è
+`crm_campagna_segna_inviate` — che però la chiama solo
+`crm-campagna-invia`, **in produzione ancora la v2 del 31/10**. Metà del
+rimedio era pubblicata e metà no, e il risultato era *peggio* di prima:
+gli avvisi non si perdevano più e non li applicava nessuno. Gli otto
+rimbalzi non registrati sono indirizzi morti che sarebbero rientrati
+nella lista della campagna dopo.
+
+**Da qui la regola: un meccanismo che dice il vero non può dipendere da
+quale versione di una edge function è di là.** Il rimedio sta nel
+database.
+
+- **Gli avvisi si applicano da soli**, con un trigger su
+  `crm_campagne_destinatari`: appena una riga riceve il suo `resend_id`,
+  gli avvisi arrivati prima di lei vengono applicati. Vale uguale per i
+  cento id in blocco della versione nuova e per l'uno-per-uno della v2.
+  È **di istruzione** con la tabella di transizione, non di riga: un
+  trigger di riga che aggiorna una riga già toccata dallo stesso comando
+  Postgres lo rifiuta. E non può avere l'elenco delle colonne (le
+  transition table non si combinano con `update of`), quindi la prima
+  riga della funzione è l'uscita immediata col cassetto vuoto.
+- **LA RICORSIONE MI HA PRESO AL PRIMO GIRO**, e va scritta:
+  `crm_campagna_applica_evento` scrive sulla stessa tabella, quindi
+  riscatta il trigger; marcando l'avviso come applicato *dopo* averlo
+  applicato, al rientro era ancora da fare — «stack depth limit
+  exceeded». **L'avviso si marca prima di applicarlo**, più una guardia
+  di rientranza.
+- **`email_orfani_applica()`** è la rete sotto il trigger, per quello che
+  era già nel cassetto: applicati **79**; i 14 che restano sono avvisi di
+  mail che non appartengono a nessuna campagna.
+
+**E UN INDIRIZZO CHE RESEND NON PUÒ SPEDIRE FACEVA CADERE CENTO MAIL.**
+Trovato misurando, non cercandolo: quel pomeriggio un lotto era stato
+rifiutato in blocco con «Resend 422: Invalid `to` field. The email
+address contains non-ASCII characters», e **tutte e cento le righe erano
+segnate «non riuscita»**. Il colpevole era **uno**: un indirizzo con una
+«e» accentata prima della chiocciola. Novantanove persone raggiungibili
+dichiarate irraggiungibili, e fuori da quella campagna per sempre, perché
+«fallita» non torna in coda. In coda ce n'erano **altri 7** così.
+
+`email_spedibile()` dice se Resend lo rifiuterebbe a prescindere (forma,
+caratteri fuori ASCII, virgole che spezzerebbero il campo `to`), e
+`crm_campagna_prendi_lotto` **scarta prima di scegliere** — è l'ultimo
+cancello prima di Resend, quindi copre anche le campagne già preparate.
+La riga esce dalla coda **col suo motivo**, non sparisce; le 99 innocenti
+sono tornate in coda.
+
+**«NON LO SAPPIAMO» È UN ESITO.** `v_email_consegne` dà per ogni campagna
+sei numeri che **sommano i destinatari**: consegnate · non arrivate · mai
+partite · in coda · in viaggio (partite da meno di un'ora) · **non lo
+sappiamo** (partite da più di un'ora senza esito). Una mail senza esito
+non vuol dire che non sia arrivata: vuol dire che l'esito non ci è
+tornato, e tenerla dentro «spedite» fa leggere una campagna meglio di
+com'è andata. In pagina sta in una pastiglia sua, separata dalle
+consegnate. `v_email_consegne_salute` dice invece se il meccanismo è
+fermo — un numero giusto scritto da un meccanismo fermo è un numero
+vecchio.
+
+**Due controlli nel test notturno** (24: nessun avviso resta da
+applicare, rotto se > 0; 25: di ogni mail spedita si sa com'è finita),
+innestati sulla funzione viva ancorandosi a `return; end;`.
+
+**QUELLO CHE MANCA PER CHIUDERE IL CERCHIO, ed è del titolare:** le 150
+righe del 24/11 si rimettono in pari solo rileggendo da Resend, e la
+chiave che spedisce **non sa leggere** (401 su `GET /emails/{id}`,
+provato il 25/11). Serve una chiave **Full access** nei secret di
+Supabase come **`RESEND_API_KEY_LETTURA`**: da lì il cron orario
+`campagne-stati-in-pari` — che esiste e gira già — rimette in pari da
+solo, per sempre. Finché non c'è, quelle righe non dicono «non
+arrivata»: dicono «non lo sappiamo», ed è il massimo di vero che si può
+dire.
+
+Migrazioni `20261201170000_le_consegne_dicono_il_vero.sql` e
+`20261201190000_il_test_guarda_le_consegne.sql` (rollback dentro). Prove
+in `prove/le-consegne-dicono-il-vero.test.jsx` (9), **provate rosse**. Il
+trigger è stato provato sul database vero, in transazione annullata:
+avviso che arriva prima, id scritto dopo, riga che diventa `consegnata`.
+
+### Un modulo arrivato resta arrivato (01/12/2026)
+
+Il titolare, davanti alla scheda di un'allieva che giurava di aver
+spedito: «se l'allieva lo spedisce, pure se Olga lo riapre, nel frattempo
+deve darmi sempre come modulo ricevuto e magari scrive sotto in attesa di
+ricezione della seconda copia, perché così è un disastro. Io vado a
+leggere e risulta non ricevuto. Chiamo la ragazza e dice che l'ha
+spedito. Olga non mi dice niente ed è una follia.»
+
+**IL CASO VERO, al minuto.** Un'allieva di PMU BASE ROMA del 30/11. Il
+23/10: alle 13:24 le parte il link, alle **13:33 firma e spedisce** —
+firma, documento, contratto congelato, copia archiviata, e le arriva la
+conferma di ricezione **con il PDF allegato**, consegnata. Alle **13:36**,
+tre minuti dopo, il modulo viene riaperto, senza motivo scritto (è
+facoltativo). Da quel momento la scheda dice «modulo non ricevuto» — e
+**l'iscrizione, che era CONFERMATA, torna a «modulo inviato»**:
+`stato_prima` nell'archivio lo dice. Il link le è stato rimandato il
+30/11, trentotto giorni dopo.
+
+**DUE BUGIE IN UNA.** La riapertura dice due cose e ne scriveva una sola:
+«il link torna valido» (vero, è il suo mestiere) e «il modulo non è mai
+arrivato» (falso). La seconda cancellava anche l'acconto già incassato
+dallo stato dell'iscrizione.
+
+**Adesso si riapre la serratura, non la storia.** `modulo_ricevuto_il`
+resta la serratura e viene azzerata come prima; quante copie sono
+arrivate lo dice `modulo_ricevuto_volte`, che **non torna mai indietro**
+e lo scrive un **trigger** — le strade per cui un modulo «arriva» sono
+due (`modulo_salva` e `segnaModuloRicevuto`) e un domani saranno tre, e
+un contatore scritto da chi salva è un contatore che la terza strada
+dimenticherà di toccare. `modulo_riapri` non scrive più lo stato.
+
+In pagina la fascia resta verde e **sotto si legge «Il modulo è arrivato
+· in attesa di ricezione del modulo modificato n. 1»**, poi n. 2, poi
+n. 3 — il numero è quante volte è stato riaperto, come l'ha dettato lui.
+La riga sta **dentro la fascia**, non nelle due pagine che la montano,
+perché la fascia si legge in tutti e due i posti. In attesa **il link
+torna rimandabile** (la serratura è aperta davvero), la data mostrata è
+quella della **prima** copia (`modulo_prima_ricezione_il`, che non si
+azzera) e il fascicolo non dice più «modulo non presente»: dice che è
+arrivato, quando, chi l'ha riaperto e quale copia si aspetta.
+
+**Tre schede in archivio erano riaperte, non una**, e una era in attesa
+da undici giorni senza che si vedesse. Lo stato di chi era stato
+riportato indietro è stato rimesso a quello che l'archivio dice che era:
+non si decide niente di nuovo, si restituisce quello che quel gesto aveva
+portato via.
+
+Migrazione `20261201180000_un_modulo_arrivato_resta_arrivato.sql`
+(rollback dentro, e dice che tornando indietro le schede riaperte tornano
+a mentire). Prove in `prove/modulo-arrivato-resta-arrivato.test.jsx`
+(16), **provate rosse**, con la **guardia che rilegge la migrazione**:
+`modulo_riapri` non deve tornare a scrivere `stato = 'modulo_inviato'`.
+Quel guasto nessuna prova che monti una pagina lo vedrebbe, perché il
+componente mostrava fedelmente lo stato che gli arrivava.
+
 ### Le immagini dentro il testo di una campagna (01/12/2026)
 
 Il titolare: «nell'editor della mailing list che abbiamo costruito puoi
