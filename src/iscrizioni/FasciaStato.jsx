@@ -116,7 +116,20 @@ const ICONE = { dati_inseriti: IconaMatita, modulo_inviato: IconaAereo, modulo_r
 //
 // Adesso il pallino resta rosso e dice "Non arrivata". Si preme ancora:
 // si corregge l'indirizzo nella scheda e si rimanda.
-export default function FasciaStato({ stato, compatto = false, larghezzaMax = 330, onInvia = null, inviando = false, onModifica = null, onFascicolo = null, rimbalzata = false }) {
+// IN ATTESA DELLA COPIA MODIFICATA (01/12/2026).
+//
+// `attesaCopia` e' il numero della copia che si sta aspettando dopo una
+// riapertura: 1 la prima volta, 2 la seconda, 3 la terza. Quando c'e',
+// la tappa «Modulo ricevuto» RESTA VERDE — quel modulo e' arrivato
+// davvero, e dire il contrario manda a chiamare l'allieva per chiederle
+// una cosa che ha gia' fatto — e sotto si legge di quale copia si e' in
+// attesa. E' la richiesta del titolare, parola per parola: «deve darmi
+// sempre come modulo ricevuto e magari scrive sotto in attesa di
+// ricezione della seconda copia».
+//
+// E il link torna rimandabile: con la serratura riaperta quel link si
+// apre di nuovo, quindi il pallino dell'invio deve tornare un tasto.
+export default function FasciaStato({ stato, compatto = false, larghezzaMax = 330, onInvia = null, inviando = false, onModifica = null, onFascicolo = null, rimbalzata = false, attesaCopia = 0 }) {
   const attuale = STATI[stato] ? stato : "dati_inseriti";
 
   // IL RECESSO NON E' UNA TAPPA DELLA SCALA, ed e' per questo che qui
@@ -156,9 +169,13 @@ export default function FasciaStato({ stato, compatto = false, larghezzaMax = 33
   // un'altra strada) quella mail tornata indietro non e' piu' una cosa
   // da fare.
   const arrivato = indice >= ORDINE.indexOf("modulo_ricevuto");
-  const tornataIndietro = !!rimbalzata && !arrivato;
+  const inAttesa = Number(attesaCopia || 0) > 0;
+  // il rimbalzo conta solo finche' il modulo non e' arrivato; ma se si
+  // sta aspettando una copia modificata, una mail tornata indietro torna
+  // a essere una cosa da fare
+  const tornataIndietro = !!rimbalzata && (!arrivato || inAttesa);
 
-  return (
+  const fascia = (
     <div
       style={{
         display: "flex", alignItems: "flex-start",
@@ -199,7 +216,7 @@ export default function FasciaStato({ stato, compatto = false, larghezzaMax = 33
                 // con dentro un indirizzo che le dice "gia' inviato". Si
                 // manderebbe a una persona vera una cosa inutile, e chi
                 // l'ha mandata crederebbe di aver rimediato a qualcosa.
-                const eInvio = !!onInvia && chiave === "modulo_inviato" && !inviando && !arrivato;
+                const eInvio = !!onInvia && chiave === "modulo_inviato" && !inviando && (!arrivato || inAttesa);
                 const eModifica = !!onModifica && chiave === "dati_inseriti";
                 const eFascicolo = !!onFascicolo && chiave === "modulo_ricevuto"
                   && indice >= ORDINE.indexOf("modulo_inviato");
@@ -222,6 +239,8 @@ export default function FasciaStato({ stato, compatto = false, larghezzaMax = 33
                           ? (giaPartito ? "Il modulo è già partito: premi per rimandarlo" : "Manda il modulo all'allieva")
                           : (chiave === "modulo_inviato" && arrivato)
                             ? "Il modulo è già arrivato: non si rimanda, il link vale una volta sola"
+                          : (chiave === "modulo_ricevuto" && inAttesa)
+                            ? `Il modulo è arrivato ed è stato riaperto: si aspetta la copia n. ${attesaCopia}`
                             : STATI[chiave].etichetta}
                     style={{
                       width: palla, height: palla, borderRadius: "50%",
@@ -268,6 +287,30 @@ export default function FasciaStato({ stato, compatto = false, larghezzaMax = 33
           </React.Fragment>
         );
       })}
+    </div>
+  );
+
+  // LA RIGA CHE MANCAVA, e che il titolare ha dettato: «bisogna che
+  // sotto ci scrivi in attesa di ricezione del modulo modificato, il
+  // numero 1, poi il numero 2, il numero 3». Sta DENTRO la fascia e non
+  // nelle due pagine che la montano, perche' la fascia si legge in tutti
+  // e due i posti — l'elenco e la scheda — e una riga scritta due volte
+  // un giorno compare in uno solo.
+  if (!inAttesa) return fascia;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, width: "100%", maxWidth: larghezzaMax, minWidth: 0 }}>
+      {fascia}
+      <div
+        data-attesa-copia={attesaCopia}
+        style={{
+          ...fontBody, fontSize: compatto ? 11 : 11.5, fontWeight: 700, lineHeight: 1.35,
+          color: STATI.modulo_inviato.colore, background: STATI.modulo_inviato.sfondo,
+          border: `1px solid ${STATI.modulo_inviato.colore}33`,
+          borderRadius: 10, padding: compatto ? "5px 8px" : "6px 10px",
+        }}
+      >
+        Il modulo è arrivato · in attesa di ricezione del modulo modificato n. {attesaCopia}
+      </div>
     </div>
   );
 }

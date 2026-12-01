@@ -94,6 +94,53 @@ export function accontoRisultaPagato(iscritto) {
   return !!iscritto?.acconto_pagato;
 }
 
+// UN MODULO ARRIVATO RESTA ARRIVATO (01/12/2026).
+//
+// Il titolare, davanti alla scheda di FABRINA FORNACIARI: «se l'allieva
+// lo spedisce, pure se Olga lo riapre, nel frattempo deve darmi sempre
+// come modulo ricevuto e magari scrive sotto in attesa di ricezione
+// della seconda copia, perché così è un disastro. Io vado a leggere e
+// risulta non ricevuto. Chiamo la ragazza e dice che l'ha spedito.»
+//
+// Aveva ragione, e il caso era esatto: lei aveva firmato e spedito il
+// 23/10 alle 13:33 — e aveva ricevuto la conferma con la copia allegata
+// — e tre minuti dopo il modulo era stato riaperto. Da quel momento la
+// scheda diceva «non ricevuto» e l'iscrizione, che era CONFERMATA,
+// risultava tornata a «modulo inviato».
+//
+// `modulo_ricevuto_il` e' la SERRATURA del link e viene azzerata per
+// farlo tornare valido: giusto. Ma non e' la stessa domanda di «questo
+// modulo e' mai arrivato?», e averle confuse ha prodotto il guasto.
+// Quella seconda domanda la risponde `modulo_ricevuto_volte`, che non
+// torna mai indietro (lo scrive un trigger: vedi la migrazione
+// 20261201180000).
+export function moduloArrivatoAlmenoUnaVolta(iscritto) {
+  return !!iscritto?.modulo_ricevuto_il || Number(iscritto?.modulo_ricevuto_volte || 0) > 0;
+}
+
+// QUALE COPIA SI STA ASPETTANDO, 0 se nessuna.
+//
+// Si aspetta una copia quando il modulo e' stato riaperto piu' volte di
+// quante copie sono arrivate. Il numero e' quello che il titolare ha
+// chiesto di leggere: «il numero 1, poi il numero 2, il numero 3».
+export function copiaInAttesa(iscritto) {
+  const riaperto = Number(iscritto?.modulo_riaperto_volte || 0);
+  // la serratura e' aperta: la copia non e' (ancora) tornata
+  if (!riaperto || iscritto?.modulo_ricevuto_il) return 0;
+  // il numero e' quante volte e' stato riaperto, non quante copie
+  // mancano: alla prima riapertura si aspetta la copia n. 1, alla
+  // seconda la n. 2 — anche se la n. 1 nel frattempo era arrivata.
+  return riaperto;
+}
+
+// La data da mostrare: quella della prima copia arrivata, che resta
+// scritta anche dopo una riapertura. Senza, una scheda riaperta non
+// saprebbe piu' dire quando il modulo era arrivato — ed e' la prima
+// cosa che si cerca quando l'allieva dice «io l'ho mandato».
+export function quandoEArrivatoIlModulo(iscritto) {
+  return iscritto?.modulo_ricevuto_il || iscritto?.modulo_prima_ricezione_il || null;
+}
+
 // ---------------------------------------------------------------------
 // LA REGOLA. Unica, e volutamente noiosa.
 //
@@ -177,7 +224,10 @@ export async function segnaModuloRicevuto(iscritto, origine = "manuale") {
 export async function aggiornaStatoDopoAcconto(iscritto) {
   if (!iscritto?.id) return null;
   if (statoDi(iscritto) === "recesso") return null;   // vedi decidiStato
-  const moduloRicevuto = !!iscritto.modulo_ricevuto_il;
+  // anche una scheda col modulo RIAPERTO ha avuto il suo modulo: segnare
+  // l'acconto su di lei deve poterla confermare, o la riapertura
+  // bloccherebbe la conferma di un'iscrizione gia' pagata
+  const moduloRicevuto = moduloArrivatoAlmenoUnaVolta(iscritto);
   if (!moduloRicevuto) return null;           // niente modulo, niente da decidere
   const atteso = decidiStato({ recesso: false, moduloInviato: !!iscritto.modulo_inviato_il, moduloRicevuto, accontoPagato: accontoRisultaPagato(iscritto) });
   if (atteso === statoDi(iscritto)) return null;

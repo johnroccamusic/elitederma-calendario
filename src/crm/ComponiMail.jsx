@@ -650,10 +650,8 @@ export default function ComponiMail({ campagnaIniziale = null, filtri = {}, rias
             <div style={{ border: `1px solid ${CREAM_BORDER}`, borderRadius: 10, padding: 14, background: "#FCFBF8", overflowX: "auto" }} data-anteprima
               dangerouslySetInnerHTML={{ __html: anteprima.html }} />
             {campagna?.id && (campagna.inviate > 0 || campagna.fallite > 0) && (
-              <div style={{ ...fontBody, fontSize: 12.5, color: GRAFITE, marginTop: 12, lineHeight: 1.6 }}>
-                <b style={{ color: NAVY }}>Com'è andata:</b> {numero(campagna.inviate)} spedite{campagna.fallite ? `, ${numero(campagna.fallite)} non riuscite` : ""} su {numero(campagna.totale_destinatari)}.
-                {campagna.inviata_il ? ` Finita il ${dataOraIt(campagna.inviata_il)}.` : ""}
-              </div>
+              <EsitiCampagna campagnaId={campagna.id} inviataIl={campagna.inviata_il}
+                aggiornamento={(campagna.inviate || 0) + (invio?.inviate || 0) + rimbalziAggiornati} />
             )}
           </div>
         </div>
@@ -966,8 +964,72 @@ export async function creaCampagnaDaTesto(c, utente = "") {
 // La riga di una campagna, scritta una volta sola: la usano l'elenco «da
 // finire» e quello delle altre. Due copie si scosterebbero al primo
 // ritocco, e stanno una sotto l'altra nella stessa schermata.
+// COM'E' ANDATA DAVVERO (01/12/2026).
+//
+// I numeri li fa il database (`v_email_consegne`), non la pagina, e sono
+// cinque perche' cinque sono le cose che possono essere successe a una
+// mail. Il quinto — «non lo sappiamo» — e' quello che mancava: prima
+// stava dentro «spedite» insieme alle mail partite un minuto fa, e una
+// campagna di sette giorni prima si leggeva meglio di com'era andata.
+//
+// I cinque numeri SOMMANO i destinatari, e se non tornassero vorrebbe
+// dire che da qualche parte una riga e' in uno stato che nessuno nomina.
+function EsitiCampagna({ campagnaId, inviataIl = null, aggiornamento = 0 }) {
+  const [e, setE] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    if (!campagnaId) return undefined;
+    supabase.from("v_email_consegne").select("*").eq("campagna_id", campagnaId).maybeSingle()
+      .then(({ data }) => { if (vivo) setE(data || null); });
+    return () => { vivo = false; };
+  }, [campagnaId, aggiornamento]);
+  if (!e) return null;
+  const voci = [
+    ["consegnate", e.consegnate, "#2E7D32"],
+    ["non arrivate", e.non_arrivate, "#C0392B"],
+    ["mai partite", e.mai_partite, "#C0392B"],
+    ["in viaggio", e.in_viaggio, GRAFITE],
+    ["ancora in coda", e.in_coda, MUTED],
+  ].filter(([, n]) => (n || 0) > 0);
+  return (
+    <div style={{ ...fontBody, fontSize: 12.5, color: GRAFITE, marginTop: 12, lineHeight: 1.7 }} data-com-e-andata>
+      <b style={{ color: NAVY }}>Com'è andata:</b>{" "}
+      {voci.map(([nome, n, colore], i) => (
+        <span key={nome}>
+          {i > 0 ? " · " : ""}<b style={{ color: colore }}>{numero(n)}</b> {nome}
+        </span>
+      ))}
+      {voci.length === 0 ? "ancora niente" : ""} su {numero(e.destinatari)}.
+      {inviataIl ? ` Finita il ${dataOraIt(inviataIl)}.` : ""}
+      {(e.non_lo_sappiamo || 0) > 0 && (
+        <div style={{ marginTop: 8, color: "#8A6D1D", background: "#FBF0DC", border: "1px solid #E7D3A8", borderRadius: 10, padding: "8px 10px" }} data-senza-esito>
+          <b>{numero(e.non_lo_sappiamo)} senza esito.</b> Sono partite da più di un&apos;ora e Resend non
+          ci ha ancora detto com&apos;è finita. Non vuol dire che non siano arrivate: vuol dire che non
+          lo sappiamo. Si rimettono in pari da «Destinatari, uno per uno».
+        </div>
+      )}
+    </div>
+  );
+}
+
+// I NUMERI SONO QUELLI DI `v_email_consegne` (01/12/2026), e il quarto e'
+// quello che mancava.
+//
+// Il titolare: «costruisci un sistema infallibile che dice sempre il vero
+// su mail consegnate e non». Qui si leggeva «N spedite», e dentro quel
+// numero stavano insieme due cose diverse: le mail partite da un minuto
+// e quelle partite una settimana fa di cui non si e' mai saputo niente.
+// Misurato quel giorno: 150 righe ferme su «spedita» dal 24/11, e la
+// prima controllata a mano su Resend risultava CONSEGNATA.
+//
+// «Non lo sappiamo» non e' un guasto e non e' un no: e' una mail partita
+// di cui l'esito non ci e' tornato. Si dice cosi', separata dalle altre.
 function RigaCampagna({ c, e, onApri, onUsaTesto = null, daFinire = false }) {
-  const consegnate = (e.consegnate || 0) + (e.aperte || 0);
+  const consegnate = e.consegnate || 0;        // consegnate + aperte, dalla vista
+  const nonArrivate = e.non_arrivate || 0;     // rimbalzate + segnalate
+  const maiPartite = e.mai_partite || 0;
+  const inViaggio = e.in_viaggio || 0;
+  const boh = e.non_lo_sappiamo || 0;
   return (
     <div onClick={() => onApri(c)} role="button" style={{ padding: "10px 0", borderTop: `1px solid ${CREAM_BORDER}`, cursor: "pointer", display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }} data-campagna={c.id}>
       <span style={{ flex: "1 1 240px", minWidth: 0 }}>
@@ -975,12 +1037,25 @@ function RigaCampagna({ c, e, onApri, onUsaTesto = null, daFinire = false }) {
         <span style={{ display: "block", ...fontBody, fontSize: 11.5, color: MUTED }}>{c.oggetto || "(senza oggetto)"} · {dataOraIt(c.creata_il)}{c.creata_da ? ` · ${c.creata_da}` : ""}</span>
       </span>
       <span style={{ ...fontBody, fontSize: 12, fontWeight: 700, color: c.stato === "inviata" ? "#2E7D32" : c.stato === "in_invio" ? "#8A6D1D" : GRAFITE, background: "#F3F0E8", border: `1px solid ${CREAM_BORDER}`, borderRadius: 999, padding: "3px 10px" }}>{STATI_CAMPAGNA[c.stato] || c.stato}</span>
-      <span style={{ ...fontBody, fontSize: 12, color: GRAFITE, whiteSpace: "nowrap" }}>
-        {numero(c.totale_destinatari)} destinatari · {numero(c.inviate)} spedite
+      <span style={{ ...fontBody, fontSize: 12, color: GRAFITE, whiteSpace: "nowrap" }} data-esiti={c.id}>
+        {numero(e.destinatari ?? c.totale_destinatari)} destinatari
         {consegnate ? ` · ${numero(consegnate)} consegnate` : ""}{e.aperte ? ` · ${numero(e.aperte)} aperte` : ""}
-        {e.rimbalzate ? ` · ${numero(e.rimbalzate)} rimbalzate` : ""}{c.fallite ? ` · ${numero(c.fallite)} non riuscite` : ""}
+        {nonArrivate ? ` · ${numero(nonArrivate)} non arrivate` : ""}
+        {maiPartite ? ` · ${numero(maiPartite)} mai partite` : ""}
+        {inViaggio ? ` · ${numero(inViaggio)} in viaggio` : ""}
         {e.in_coda ? ` · ${numero(e.in_coda)} ancora in coda` : ""}
       </span>
+      {/* IL NUMERO CHE NON SI DEVE POTER CONFONDERE con le consegnate:
+          sta in una pastiglia sua, e dice da sé cosa vuol dire. */}
+      {boh > 0 && (
+        <span
+          title="Partite da più di un'ora e nessun esito tornato da Resend: non vuol dire che non siano arrivate, vuol dire che non lo sappiamo."
+          style={{ ...fontBody, fontSize: 12, fontWeight: 700, color: "#8A6D1D", background: "#FBF0DC", border: "1px solid #E7D3A8", borderRadius: 999, padding: "3px 10px", whiteSpace: "nowrap" }}
+          data-non-lo-sappiamo={c.id}
+        >
+          {numero(boh)} senza esito
+        </span>
+      )}
       {/* il tasto NON spedisce: apre. Spedire da un elenco con un tocco
           vorrebbe dire far partire mail vere senza vedere il testo */}
       {daFinire && <span style={{ ...fontBody, fontSize: 12, fontWeight: 700, color: "#fff", background: NAVY, borderRadius: 999, padding: "5px 12px", whiteSpace: "nowrap" }}>Riprendi →</span>}
@@ -1015,7 +1090,7 @@ export function ElencoCampagne({ onApri, onChiudi, onUsaTesto = null }) {
   // senza dirlo, proprio nella pagina da cui si riprende una spedizione.
   useEffect(() => {
     if (!campagne?.length) return;
-    supabase.from("crm_campagne_riepilogo").select("*").in("campagna_id", campagne.map((c) => c.id))
+    supabase.from("v_email_consegne").select("*").in("campagna_id", campagne.map((c) => c.id))
       .then(({ data }) => {
         const per = {};
         (data || []).forEach((r) => { per[r.campagna_id] = r; });

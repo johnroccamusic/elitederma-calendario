@@ -203,13 +203,15 @@ describe("l'elenco delle campagne", () => {
     { ...CAMPAGNA, id: "c1" },
     { id: "c2", nome: "Campagna di ottobre", oggetto: "Bologna", stato: "inviata", inviate: 120, fallite: 0, totale_destinatari: 120, creata_il: "2026-10-30T20:23:23Z" },
   ];
+  // dal 01/12/2026 i numeri arrivano da `v_email_consegne`: consegnate e
+  // aperte stanno gia' insieme, e «non lo sappiamo» e' un esito a parte
   const RIEPILOGO = [
-    { campagna_id: "c1", in_coda: 5091, in_spedizione: 0, inviate: 157, consegnate: 40, aperte: 0, rimbalzate: 3, segnalate: 0, fallite: 0, destinatari: 5291 },
-    { campagna_id: "c2", in_coda: 0, in_spedizione: 0, inviate: 10, consegnate: 100, aperte: 10, rimbalzate: 0, segnalate: 0, fallite: 0, destinatari: 120 },
+    { campagna_id: "c1", in_coda: 5091, consegnate: 40, aperte: 0, non_arrivate: 3, mai_partite: 0, in_viaggio: 157, non_lo_sappiamo: 0, destinatari: 5291 },
+    { campagna_id: "c2", in_coda: 0, consegnate: 110, aperte: 10, non_arrivate: 0, mai_partite: 0, in_viaggio: 10, non_lo_sappiamo: 0, destinatari: 120 },
   ];
 
   it("mette in cima quelle DA FINIRE, con quante mail restano in coda", async () => {
-    rispondiCon({ crm_campagne_riepilogo: RIEPILOGO, crm_campagne: DUE });
+    rispondiCon({ v_email_consegne: RIEPILOGO, crm_campagne: DUE });
     const { nodo: contenitore } = await monta(<ElencoCampagne onApri={() => {}} onChiudi={() => {}} />);
     await attendi();
     const banda = contenitore.querySelector("[data-da-finire]");
@@ -223,16 +225,16 @@ describe("l'elenco delle campagne", () => {
     expect(contenitore.querySelector('[data-campagna="c2"]').textContent).not.toContain("Riprendi");
   });
 
-  it("i numeri vengono dal RIEPILOGO del database, non dalle righe (PostgREST ne serve mille)", async () => {
+  it("i numeri vengono dalla VISTA del database, non dalle righe (PostgREST ne serve mille)", async () => {
     const chiamate = [];
     rispondiCon({
-      crm_campagne_riepilogo: (corpo, url) => { chiamate.push(url); return RIEPILOGO; },
+      v_email_consegne: (corpo, url) => { chiamate.push(url); return RIEPILOGO; },
       crm_campagne_destinatari: (corpo, url) => { chiamate.push(url); return []; },
       crm_campagne: DUE,
     });
     const { nodo: contenitore } = await monta(<ElencoCampagne onApri={() => {}} onChiudi={() => {}} />);
     await attendi();
-    expect(chiamate.some((u) => u.includes("crm_campagne_riepilogo"))).toBe(true);
+    expect(chiamate.some((u) => u.includes("v_email_consegne"))).toBe(true);
     expect(chiamate.some((u) => u.includes("crm_campagne_destinatari"))).toBe(false);
     expect(contenitore.querySelector('[data-campagna="c1"]').textContent).toMatch(/5\.?091 ancora in coda/);
     expect(contenitore.querySelector('[data-campagna="c2"]').textContent).toContain("110 consegnate");
@@ -240,7 +242,7 @@ describe("l'elenco delle campagne", () => {
 
   it("premere una riga apre quella campagna", async () => {
     let apertaId = null;
-    rispondiCon({ crm_campagne_riepilogo: RIEPILOGO, crm_campagne: DUE });
+    rispondiCon({ v_email_consegne: RIEPILOGO, crm_campagne: DUE });
     const { nodo: contenitore } = await monta(<ElencoCampagne onApri={(c) => { apertaId = c.id; }} onChiudi={() => {}} />);
     await attendi();
     await clicca(contenitore.querySelector('[data-campagna="c1"]'));
@@ -290,7 +292,7 @@ describe("«Usa questo testo» nello storico", () => {
   });
 
   it("il tasto c'è su una campagna con un testo, e non su una mai scritta", async () => {
-    rispondiCon({ "rest/v1/crm_campagne_riepilogo": [], "rest/v1/crm_campagne": [SPEDITA, VUOTA] });
+    rispondiCon({ "rest/v1/v_email_consegne": [], "rest/v1/crm_campagne": [SPEDITA, VUOTA] });
     const { nodo: contenitore } = await monta(<ElencoCampagne onApri={() => {}} onChiudi={() => {}} onUsaTesto={() => {}} />);
     await attendi();
     expect(contenitore.querySelector('[data-usa-testo="c2"]')).toBeTruthy();

@@ -118,17 +118,21 @@ describe("Componi mail", () => {
   it("l'elenco delle campagne mostra stato e conteggi", async () => {
     rispondiCon({
       "rest/v1/crm_campagne?": [{ id: "c1", nome: "Microblading · LAZIO · 30/10/2026", oggetto: "Ciao", stato: "inviata", totale_destinatari: 230, inviate: 228, fallite: 2, creata_il: "2026-10-30T10:00:00Z", creata_da: "Elena" }],
-      // dal 24/11/2026 i conteggi li fa il database (`crm_campagne_riepilogo`):
-      // leggendo le righe, PostgREST ne serviva mille su 58.000 e i numeri
-      // di questa pagina erano falsi senza dirlo
-      "rest/v1/crm_campagne_riepilogo": [{ campagna_id: "c1", in_coda: 0, in_spedizione: 0, inviate: 0, consegnate: 1, aperte: 1, rimbalzate: 1, segnalate: 0, fallite: 0, destinatari: 3 }],
+      // dal 24/11/2026 i conteggi li fa il database: leggendo le righe,
+      // PostgREST ne serviva mille su 58.000 e i numeri di questa pagina
+      // erano falsi senza dirlo. Dall'01/12/2026 la vista e'
+      // `v_email_consegne`, che separa «consegnate» da «non lo sappiamo».
+      "rest/v1/v_email_consegne": [{ campagna_id: "c1", destinatari: 230, consegnate: 2, aperte: 1, non_arrivate: 1, mai_partite: 2, in_coda: 0, in_viaggio: 0, non_lo_sappiamo: 225 }],
     });
     const p = await monta(<ElencoCampagne onApri={() => {}} onChiudi={() => {}} />);
     await attendi(200);
     const t = p.testo().replace(/\s+/g, " ");
     expect(t).toContain("Microblading · LAZIO · 30/10/2026");
     expect(t).toContain("Inviata");
-    expect(t).toContain("230 destinatari · 228 spedite · 2 consegnate · 1 aperte · 1 rimbalzate · 2 non riuscite");
+    // i numeri dicono cosa e' successo, non «spedite»: 225 partite senza
+    // esito stanno in una pastiglia loro e non si sommano alle consegnate
+    expect(t).toContain("230 destinatari · 2 consegnate · 1 aperte · 1 non arrivate · 2 mai partite");
+    expect(t).toContain("225 senza esito");
     await p.smonta();
   });
 });

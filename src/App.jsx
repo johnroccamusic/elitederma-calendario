@@ -103,7 +103,7 @@ import { testoErroreFunzione } from "./errore-funzione.js";
 import { cercaProdottiPerTesto } from "./pos/prezzo-al-banco.js";
 import { cercaLocandinePerTesto } from "./regole/locandina-corso.js";
 import { periodoFiera, oggiRoma } from "./eventi/fiera-iscrizioni.js";
-import { statoDi, aggiornaStatoDopoAcconto, iscrittiAttiviDi } from "./iscrizioni/stato.js";
+import { statoDi, aggiornaStatoDopoAcconto, iscrittiAttiviDi, copiaInAttesa, quandoEArrivatoIlModulo } from "./iscrizioni/stato.js";
 import { inviaModulo, linkModulo } from "./iscrizioni/invio.js";
 import { INDIRIZZO_APP } from "./indirizzo.js";
 import FasciaStato from "./iscrizioni/FasciaStato.jsx";
@@ -37020,6 +37020,7 @@ export function SchedaData({ ruoloUtente, venditoreLoggato = null, chiOpera = ""
                 onInvia={(gia) => mandaModulo(rec, gia, { salvaPrima: true })}
                 inviando={inviandoId === rec.id}
                 rimbalzata={!!rec.modulo_mail_rimbalzata_il}
+                attesaCopia={copiaInAttesa(rec)}
                 onFascicolo={() => setFascicoloDi(rec)}
               />
               {esitoModulo?.id === rec.id && (
@@ -37035,10 +37036,17 @@ export function SchedaData({ ruoloUtente, venditoreLoggato = null, chiOpera = ""
                   Modulo inviato il {new Date(rec.modulo_inviato_il).toLocaleDateString("it-IT", { timeZone: "Europe/Rome" })}
                 </div>
               )}
-              {rec.modulo_ricevuto_il && (
+              {/* LA DATA E' QUELLA DELLA PRIMA COPIA, e resta scritta anche
+                  dopo una riapertura: e' la prima cosa che si cerca quando
+                  l'allieva dice «io l'ho mandato» (01/12/2026). */}
+              {quandoEArrivatoIlModulo(rec) && (
                 <div style={{ ...fontBody, fontSize: 11.5, color: MUTED, marginTop: 10 }}>
-                  Modulo ricevuto il {new Date(rec.modulo_ricevuto_il).toLocaleDateString("it-IT", { timeZone: "Europe/Rome" })}
+                  Modulo ricevuto il {new Date(quandoEArrivatoIlModulo(rec)).toLocaleDateString("it-IT", { timeZone: "Europe/Rome" })}
                   {rec.modulo_ricevuto_da === "online" ? " — compilato online dall'allieva" : rec.modulo_ricevuto_da === "manuale" ? " — caricato a mano" : ""}
+                  {copiaInAttesa(rec) > 0 && (
+                    <> · riaperto{rec.modulo_riaperto_il ? ` il ${new Date(rec.modulo_riaperto_il).toLocaleDateString("it-IT", { timeZone: "Europe/Rome" })}` : ""}
+                    {rec.modulo_riaperto_da ? ` da ${rec.modulo_riaperto_da}` : ""}: si aspetta la copia n. {copiaInAttesa(rec)}</>
+                  )}
                 </div>
               )}
             </div>
@@ -38684,6 +38692,7 @@ export function SchedaData({ ruoloUtente, venditoreLoggato = null, chiOpera = ""
                       onInvia={soloLettura ? null : (gia) => mandaModulo(i, gia)}
                       inviando={inviandoId === i.id}
                       rimbalzata={!!i.modulo_mail_rimbalzata_il}
+                      attesaCopia={copiaInAttesa(i)}
                       onModifica={() => apriModificaCompleta(i)}
                       onFascicolo={() => setFascicoloDi(i)}
                     />

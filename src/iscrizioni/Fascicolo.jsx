@@ -22,6 +22,7 @@
 // in attesa di qualcosa che non arrivera'.
 import React, { useEffect, useState } from "react";
 import { supabase } from "../supabase.js";
+import { copiaInAttesa } from "./stato.js";
 import { testoErroreFunzione } from "../errore-funzione.js";
 import { Button } from "../ui/base.jsx";
 import { NAVY, MUTED, CREAM_BORDER, GRAFITE, fontBody } from "../ui/stile.js";
@@ -152,6 +153,8 @@ export default function Fascicolo({ iscritto, chi = "", onAggiornato = () => {} 
 
   // la copia si puo' fare solo di un modulo tornato firmato
   const moduloTornato = !!iscritto?.modulo_ricevuto_il;
+  // quale copia si sta aspettando dopo una riapertura: 0 se nessuna
+  const attesa = copiaInAttesa(iscritto);
 
   async function rigenera() {
     setRigenerando(true); setEsito("");
@@ -254,7 +257,19 @@ export default function Fascicolo({ iscritto, chi = "", onAggiornato = () => {} 
                     su 313 sono confermate senza essere mai passate dal
                     modulo online — invece di lasciare un riquadro che
                     sembra un pezzo mancante. */}
-                {iscritto?.stato === "confermato" ? (
+                {/* IL TERZO CASO, e senza di lui questa pagina dice una
+                    cosa falsa (01/12/2026): un modulo ARRIVATO e poi
+                    RIAPERTO. La copia di allora esiste — sta qui sotto,
+                    in «Già riaperto» — e dire «modulo non presente» o
+                    «non è ancora tornato» manda a chiamare l'allieva per
+                    chiederle una cosa che ha già fatto. */}
+                {attesa > 0 ? (
+                  <>
+                    <b style={{ color: NAVY }}>Il modulo è arrivato{quando(iscritto?.modulo_prima_ricezione_il) ? ` il ${quando(iscritto.modulo_prima_ricezione_il)}` : ""}, poi è stato riaperto.</b>{" "}
+                    La copia di quella consegna è qui sotto, in «Già riaperto». Si aspetta
+                    la copia n. {attesa}: comparirà qui appena l'allieva rispedisce il modulo.
+                  </>
+                ) : iscritto?.stato === "confermato" ? (
                   <>
                     <b style={{ color: NAVY }}>Modulo non presente: inviato con il vecchio sistema.</b>{" "}
                     Non c'è una copia firmata da generare.
@@ -309,6 +324,12 @@ export default function Fascicolo({ iscritto, chi = "", onAggiornato = () => {} 
             <div style={{ ...fontBody, fontSize: 11.5, fontWeight: 700, color: MUTED, textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 8 }}>
               Già riaperto
             </div>
+            {attesa > 0 && (
+              <div style={{ ...fontBody, fontSize: 12.5, color: AMBRA, fontWeight: 700, marginBottom: 8, lineHeight: 1.45 }}>
+                In attesa di ricezione del modulo modificato n. {attesa}. La consegna di prima
+                resta qui: non si è persa niente, e l'iscrizione non è tornata indietro.
+              </div>
+            )}
             {(riaperture || []).map((r) => (
               <div key={r.id} style={{ borderTop: `1px solid ${CREAM_BORDER}`, paddingTop: 8, marginTop: 8 }}>
                 <Riga etichetta="Riaperto il">{quando(r.riaperto_il) || "—"}</Riga>
