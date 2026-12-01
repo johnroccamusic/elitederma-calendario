@@ -350,10 +350,21 @@ export default function FirmaContratto({
   }
 
   async function apriLaCopia(percorso) {
-    const { url, errore: e } = await urlAllegato("master-documenti", percorso);
-    if (e || !url) { setErroreFirma(e || "Non riesco ad aprire la copia."); return; }
+    // LA FINESTRA SI APRE DENTRO IL GESTO, vuota (su iPhone, aperta dopo
+    // l'attesa, la mangia il blocco dei popup) — e `urlAllegato` torna
+    // la STRINGA e lancia: destrutturata come `{ url, errore }` dava
+    // sempre «non riesco ad aprire la copia», su qualunque copia.
+    const finestra = window.open("", "_blank");
+    let url;
+    try {
+      url = await urlAllegato("master-documenti", percorso);
+    } catch (e) {
+      finestra?.close();
+      setErroreFirma(`Non riesco ad aprire la copia: ${e?.message || e}`);
+      return;
+    }
     setLinkCopia(url);
-    window.open(url, "_blank", "noopener");
+    if (finestra) finestra.location.href = url; else window.open(url, "_blank", "noopener");
   }
 
   const testata = (

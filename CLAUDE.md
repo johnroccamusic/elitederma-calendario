@@ -1158,6 +1158,96 @@ corso: la riga «Importo da pagare al corso», che è la **quota saldo**
 seconda richiama la prima, ma se un giorno si legge come una
 contraddizione va rinominata la riga, non il totale.
 
+### «Apri copia firmata»: leggere non è spedire (01/12/2026)
+
+Il titolare, con la funzione appena pubblicata e sei contratti firmati da
+spedire: «prima di spedire la copia firmata la vorrei aprire per vedere
+se sono stati allegati documenti validi e se la forma è valida». E
+subito dopo: «un tasto su ogni riga che si chiama apri copia firmata e
+la genera in pdf per leggere tutto, **e quella sarà anche la copia che
+riceveranno le master**».
+
+**Quella frase è la specifica, e cambia il meccanismo.** «Fai la copia»
+faceva due cose in un gesto: componeva e spediva. Quindi la copia
+partiva a due persone senza che nessuno l'avesse mai guardata. Ora sono
+**due tasti**: **«Apri copia firmata»** compone il documento se non c'è,
+l'archivia e lo apre — e non manda niente; **«Manda la copia»** lo
+spedisce.
+
+**E L'INVIO ALLEGA IL FILE ARCHIVIATO, non una ricomposizione.** È
+l'unica cosa che rende quel controllo sensato: ricomponendo si
+spedirebbe un documento che nessuno ha letto — identico nelle
+intenzioni, mai confrontato con quello guardato. `apri: true` torna la
+copia archiviata se c'è (senza rifarla), e l'invio prende quella.
+
+**E «rimanda» non ricompone**, che è una distinzione da una riga e vale
+un documento: rimandare vuol dire «spedisci di nuovo quello che le avevo
+mandato», non «fanne un altro». Confondendole, «Rimanda la copia»
+manderebbe un file diverso da quello che quella persona ha già in mano.
+Chi vuole davvero rifarlo passa da **`ricomponi: true`**, che oggi
+nessun tasto chiede: se in una copia c'è qualcosa che non va — una foto
+del documento illeggibile — non si ricompone lo stesso materiale, **si
+riapre il contratto e si rifirma**. `contratto_master_riapri` azzera
+`pdf_path`, quindi dopo una riapertura non può restare attaccata una
+copia vecchia (verificato sulla funzione viva).
+
+**Il PDF torna come PDF, non in base64 dentro un JSON:** `invoke`,
+davanti a `application/pdf`, consegna un Blob, e una foto di documento
+in base64 cresce di un terzo per niente. Pagine e allegati scartati
+viaggiano nelle intestazioni, che vanno **esposte** (`Access-Control-Expose-Headers`)
+o il browser non le lascia leggere. E si riconosce **da cosa sa fare**
+(`typeof data.arrayBuffer === "function"`) e non con `instanceof Blob`:
+il Blob di una risposta non è sempre lo stesso oggetto Blob della
+pagina, e un controllo che dipende dall'ambiente un giorno dice no a un
+documento valido.
+
+**E DIETRO QUEL TASTO CE N'ERA UN SECONDO CHE NON POTEVA RIUSCIRE.**
+`urlAllegato` torna una **stringa** e **lancia**; due punti dei
+contratti la destrutturavano come `{ url, errore }` — «Copia firmata →»
+in Contratti master e `apriLaCopia` nella pagina della master. `url`
+restava `undefined`, quindi rispondevano **«Non riesco ad aprire la
+copia» su qualunque copia, sempre**. Non se n'era accorto nessuno
+perché **nessuno dei sei contratti firmati ha una copia archiviata**: la
+funzione che la compone non era pubblicata, quindi era un tasto che non
+poteva riuscire nascosto dietro un altro tasto che non poteva riuscire.
+Corretti tutti e due, e la **finestra ora si apre dentro il gesto**,
+vuota — aperta dopo l'attesa, su iPhone la mangia il blocco dei popup
+(lezione dei documenti evento del 22/10, che qui mancava in tutti e
+due).
+
+**La guardia è la parte che dura**: una prova rilegge tutti i file di
+`src` e pretende che **nessuno destrutturi** il risultato di
+`urlAllegato`. Una prova che monta una pagina questo non lo vede — il
+componente mostrava fedelmente il suo errore. **Provata rossa**
+rimettendo la destrutturazione in uno dei due punti.
+
+Prove in `prove/chi-ha-aperto-il-contratto.test.jsx` (35) e
+`prove/allegati-riservati.test.jsx` (6): il tasto che compone e **non
+manda** (`apri: true`, niente `rimanda`, niente `ricomponi`), la
+finestra aperta vuota e riempita dopo, la copia già in archivio che si
+riapre **senza chiamare la funzione**, il tasto che si chiama «Manda la
+copia» e poi «Rimanda la copia», e la **guardia che rilegge la edge
+function** — l'archivio viene prima, `rimanda` non ricompone, e `apri`
+esce prima del blocco che spedisce (quella regola gira in Deno, dove
+nessuna prova di questo banco arriva).
+
+**Pubblicata la funzione il 01/12/2026**, dal titolare con la CLI
+(`supabase functions deploy contratto-master-firmato`), dopo tre
+tentativi miei negati dal classificatore. **Verificata rileggendo i
+quattro file serviti e confrontandoli byte per byte col repo: identici**
+— e una cosa imparata nel confronto, che vale per ogni verifica di
+questo tipo: cercare il file **per nome** non basta, sotto
+`supabase/functions` ci sono **58 file chiamati `index.ts`** e il primo
+confronto dava «diverso» perché stava guardando la funzione sbagliata.
+Si confronta per percorso.
+
+**Le firme senza copia al 01/12/2026 sono SEI, non cinque:** alle cinque
+del 25-27/11 si è aggiunta ANGELICA BURELLI, che ha firmato l'1/12 alle
+09:28. **Questo cambio va pubblicato** (la funzione è di là nella
+versione di stamattina, che non conosce `apri`): finché non lo è, «Apri
+copia firmata» su un contratto senza copia risponde che la richiesta non
+parte.
+
 ### Le immagini dentro il testo di una campagna (01/12/2026)
 
 Il titolare: «nell'editor della mailing list che abbiamo costruito puoi

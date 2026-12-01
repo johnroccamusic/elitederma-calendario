@@ -56,6 +56,38 @@ describe("AllegatoLink", () => {
     await p.smonta();
   });
 
+  // LA GUARDIA CHE DURA (01/12/2026). `urlAllegato` torna una STRINGA e
+  // LANCIA quando il link non si ottiene. Due punti dei contratti la
+  // destrutturavano come `{ url, errore }`: `url` restava undefined e il
+  // tasto rispondeva «non riesco ad aprire la copia» su QUALUNQUE copia,
+  // sempre. Non se n'era accorto nessuno perche' nessun contratto aveva
+  // ancora una copia archiviata — la funzione che la compone non era
+  // pubblicata, quindi erano due tasti che non potevano riuscire, uno
+  // nascosto dietro l'altro.
+  //
+  // Una prova che monta una pagina questo non lo vede da sola: il
+  // componente mostrava fedelmente il suo errore. Si rilegge il codice.
+  it("nessuno destruttura il risultato di urlAllegato: torna una stringa", async () => {
+    const { readdirSync, readFileSync, statSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const files = [];
+    (function gira(dir) {
+      for (const n of readdirSync(dir)) {
+        const f = join(dir, n);
+        if (statSync(f).isDirectory()) gira(f);
+        else if (/\.(js|jsx|ts|tsx)$/.test(n)) files.push(f);
+      }
+    })("src");
+    const colpevoli = [];
+    for (const f of files) {
+      const src = readFileSync(f, "utf8");
+      for (const riga of src.split("\n")) {
+        if (/urlAllegato\s*\(/.test(riga) && /(const|let|var)\s*\{/.test(riga)) colpevoli.push(`${f}: ${riga.trim()}`);
+      }
+    }
+    expect(colpevoli).toEqual([]);
+  });
+
   it("su un secchio pubblico (diploma-templates) non chiede niente alla rete", async () => {
     const f = rispondiCon({});
     const url = await urlAllegato("diploma-templates", "modello.pdf");

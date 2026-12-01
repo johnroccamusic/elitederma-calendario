@@ -378,7 +378,7 @@ describe("«Fai la copia» su una funzione non pubblicata", () => {
                             { status: 404, headers: { "Content-Type": "application/json" } }));
     const p = await monta(<PaginaContrattiMaster />);
     await attendi(150);
-    await clicca(p.tasto("Fai la copia"));
+    await clicca(p.nodo.querySelector('[data-manda-copia="m1"]'));
     await attendi(150);
     const testo = p.testo();
     expect(testo).toContain("non è pubblicata sul server");
@@ -397,7 +397,7 @@ describe("«Fai la copia» su una funzione non pubblicata", () => {
     bancoCopia(() => { throw new TypeError("Load failed"); });
     const p = await monta(<PaginaContrattiMaster />);
     await attendi(150);
-    await clicca(p.tasto("Fai la copia"));
+    await clicca(p.nodo.querySelector('[data-manda-copia="m1"]'));
     await attendi(150);
     const testo = p.testo();
     expect(testo).toContain("non è nemmeno partita");
@@ -412,11 +412,136 @@ describe("«Fai la copia» su una funzione non pubblicata", () => {
                             { status: 409, headers: { "Content-Type": "application/json" } }));
     const p = await monta(<PaginaContrattiMaster />);
     await attendi(150);
-    await clicca(p.tasto("Fai la copia"));
+    await clicca(p.nodo.querySelector('[data-manda-copia="m1"]'));
     await attendi(150);
     expect(p.testo()).toContain("Il contratto non risulta firmato.");
     expect(p.testo()).not.toContain("non è pubblicata sul server");
     await p.smonta();
+  });
+
+  // LEGGERE NON È SPEDIRE (01/12/2026). Il titolare, prima di mandare le
+  // sei copie: «prima di spedire la copia firmata la vorrei aprire per
+  // vedere se sono stati allegati documenti validi e se la forma è
+  // valida… e quella sarà anche la copia che riceveranno le master».
+  //
+  // Da cui le due cose che queste prove inchiodano: il tasto per aprire
+  // NON manda niente, e quello che si apre è il file ARCHIVIATO — non
+  // una ricomposizione che somiglia a quello letto.
+  describe("«Apri copia firmata»", () => {
+    function bancoApri(contratto, risposta) {
+      rispondiCon({
+        "/rest/v1/master?": () => [{ id: "m1", nome: "ANDREA PAURA", contratto_escluso: false }],
+        "/rest/v1/master_contratti_testi": () => [],
+        "/rest/v1/master_contratti": () => [contratto],
+        "/rest/v1/impostazioni_layout_tabelle": () => [{ valore: { aperta: true } }],
+        "/functions/v1/contratto-master-firmato": typeof risposta === "function" ? risposta : () => risposta,
+        "/storage/v1/object/sign/": { signedURL: "/object/sign/master-documenti/vecchia.pdf?token=x" },
+      });
+    }
+    const FIRMATO = {
+      id: "c1", master_id: "m1", stato: "firmato", firmato_il: "2026-11-27T20:44:00Z",
+      luogo_firma: "Roma", contratto_firmato: { origine: "server" }, pdf_path: null, copia_inviata_il: null,
+    };
+    // jsdom non ha né `createObjectURL` né finestre: si guarda che la
+    // finestra venga aperta DENTRO il gesto (vuota) e riempita dopo
+    function finteFinestre() {
+      const aperte = [];
+      window.open = (indirizzo) => {
+        const f = { apertaCon: indirizzo, location: { href: indirizzo }, close() { f.chiusa = true; } };
+        aperte.push(f);
+        return f;
+      };
+      URL.createObjectURL = () => "blob:finto-pdf";
+      URL.revokeObjectURL = () => {};
+      return aperte;
+    }
+
+    it("senza copia in archivio la compone, la apre, e NON manda niente", async () => {
+      const chiamate = [];
+      bancoApri(FIRMATO, (corpo) => {
+        chiamate.push(corpo);
+        return new Response(new Blob(["%PDF-1.7 finto"]), { status: 200, headers: { "Content-Type": "application/pdf" } });
+      });
+      const aperte = finteFinestre();
+      const p = await monta(<PaginaContrattiMaster />);
+      await attendi(150);
+      await clicca(p.nodo.querySelector('[data-apri-copia="m1"]'));
+      await attendi(200);
+      // ha chiesto il documento, non la spedizione
+      expect(chiamate).toHaveLength(1);
+      expect(chiamate[0].apri).toBe(true);
+      expect(chiamate[0].rimanda).toBeUndefined();
+      expect(chiamate[0].ricomponi).toBeUndefined();
+      // la finestra si apre vuota nel gesto e si riempie dopo
+      expect(aperte).toHaveLength(1);
+      expect(aperte[0].apertaCon).toBe("");
+      expect(aperte[0].location.href).toBe("blob:finto-pdf");
+      expect(aperte[0].chiusa).toBeUndefined();
+      // e la pagina dice che quello è il file che partirà
+      expect(p.testo()).toContain("parte questo file, non un altro");
+      await p.smonta();
+    });
+
+    it("con la copia in archivio la riapre e NON la ricompone", async () => {
+      const chiamate = [];
+      bancoApri({ ...FIRMATO, pdf_path: "contratti/m1/contratto-firmato-1.pdf" }, (corpo) => {
+        chiamate.push(corpo);
+        return new Response(new Blob(["x"]), { status: 200, headers: { "Content-Type": "application/pdf" } });
+      });
+      const aperte = finteFinestre();
+      const p = await monta(<PaginaContrattiMaster />);
+      await attendi(150);
+      await clicca(p.nodo.querySelector('[data-apri-copia="m1"]'));
+      await attendi(200);
+      // la funzione non si chiama affatto: il documento c'è già
+      expect(chiamate).toHaveLength(0);
+      expect(aperte[0].location.href).toContain("master-documenti");
+      await p.smonta();
+    });
+
+    it("il tasto che manda si chiama come quello che fa, e non ricompone", async () => {
+      const chiamate = [];
+      bancoApri({ ...FIRMATO, pdf_path: "contratti/m1/contratto-firmato-1.pdf" }, (corpo) => {
+        chiamate.push(corpo);
+        return { ok: true, dallArchivio: true, a: { master: "a@b.it", accademia: "c@d.it" }, errori: {} };
+      });
+      finteFinestre();
+      const p = await monta(<PaginaContrattiMaster />);
+      await attendi(150);
+      const manda = p.nodo.querySelector('[data-manda-copia="m1"]');
+      expect(manda.textContent).toBe("Manda la copia");
+      await clicca(manda);
+      await attendi(200);
+      expect(chiamate[0].ricomponi).toBeUndefined();
+      expect(p.testo()).toContain("quella che hai letto");
+      await p.smonta();
+    });
+
+    it("già mandata, il tasto dice «Rimanda la copia»", async () => {
+      bancoApri({ ...FIRMATO, pdf_path: "contratti/m1/c.pdf", copia_inviata_il: "2026-12-01T10:00:00Z" }, { ok: true });
+      finteFinestre();
+      const p = await monta(<PaginaContrattiMaster />);
+      await attendi(150);
+      expect(p.nodo.querySelector('[data-manda-copia="m1"]').textContent).toBe("Rimanda la copia");
+      await p.smonta();
+    });
+
+    // LA GUARDIA CHE DURA, e qui serve più che altrove: la regola vive
+    // in una edge function che gira in Deno, dove nessuna prova di
+    // questo banco arriva. Si rilegge il suo testo.
+    it("la funzione manda il file ARCHIVIATO, e «rimanda» non ricompone", async () => {
+      const { readFileSync } = await import("node:fs");
+      const src = readFileSync("supabase/functions/contratto-master-firmato/index.ts", "utf8");
+      // l'archivio viene prima, e la condizione NON guarda `rimanda`
+      const condizione = /if \(!prova && !ricomponi && contratto\.pdf_path\)/.test(src);
+      expect(condizione).toBe(true);
+      expect(/!prova && !rimanda && contratto\.pdf_path/.test(src)).toBe(false);
+      // e `apri` esce prima di spedire: la spedizione sta dopo
+      const iApri = src.indexOf("if (apri) {");
+      const iSpedisci = src.indexOf("const nostroEsito = await spedisci(");
+      expect(iApri).toBeGreaterThan(0);
+      expect(iSpedisci).toBeGreaterThan(iApri);
+    });
   });
 
   // LA COPIA E' QUELLO CHE QUELLA PERSONA SI PORTA A CASA: un firmato

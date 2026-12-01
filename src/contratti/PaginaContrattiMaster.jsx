@@ -147,10 +147,66 @@ export default function PaginaContrattiMaster({
   // sotto.
   const conti = useMemo(() => contaGradi(righe), [righe]);
 
-  async function apri(percorso) {
-    const { url, errore: e } = await urlAllegato("master-documenti", percorso);
-    if (e || !url) { setErrore(e || "Non riesco ad aprire la copia."); return; }
-    window.open(url, "_blank", "noopener");
+  // «APRI COPIA FIRMATA» (01/12/2026). Il titolare: «prima di spedire la
+  // copia firmata la vorrei aprire per vedere se sono stati allegati
+  // documenti validi e se la forma è valida», e poi «un tasto apri copia
+  // firmata che la genera in pdf per leggere tutto, e quella sarà anche
+  // la copia che riceveranno le master».
+  //
+  // QUINDI NON È UN'ANTEPRIMA: apre il documento ARCHIVIATO, che è
+  // esattamente il file che l'invio allega. Se non c'è ancora lo fa
+  // comporre e archiviare, e non manda niente a nessuno — leggere non è
+  // spedire. Una seconda apertura non ricompone: riapre quello.
+  async function apriCopia(riga) {
+    const finestra = window.open("", "_blank");
+    setErrore(""); setAvviso("");
+    if (riga.contratto.pdf_path) {
+      // `urlAllegato` TORNA LA STRINGA E LANCIA, non `{ url, errore }`:
+      // destrutturarla dava `url` undefined e quindi l'errore sempre, su
+      // un tasto che nessuno aveva ancora potuto premere — nessuno dei
+      // sei contratti firmati ha una copia archiviata, perche' la
+      // funzione non era pubblicata. Due tasti che non potevano
+      // riuscire, uno nascosto dietro l'altro.
+      let url;
+      try {
+        url = await urlAllegato("master-documenti", riga.contratto.pdf_path);
+      } catch (e) {
+        finestra?.close();
+        setErrore(`Non riesco ad aprire la copia archiviata: ${e?.message || e}`);
+        return;
+      }
+      if (finestra) finestra.location.href = url; else window.open(url, "_blank", "noopener");
+      return;
+    }
+    setAlLavoro(riga.master.id);
+    const { data, error } = await supabase.functions.invoke("contratto-master-firmato", {
+      body: { contrattoId: riga.contratto.id, apri: true },
+    });
+    setAlLavoro("");
+    // SI RICONOSCE DA COSA SA FARE, non da `instanceof Blob`: il Blob
+    // che torna da una risposta non è sempre lo stesso oggetto Blob
+    // della pagina (il banco di prova lo dimostra), e un controllo che
+    // dipende dall'ambiente è un controllo che un giorno dice no a un
+    // documento valido.
+    const eUnFile = !!data && typeof data.arrayBuffer === "function";
+    if (error || !eUnFile) {
+      finestra?.close();
+      const { testo, nonPubblicata, senzaRisposta } = error
+        ? await dettaglioErroreFunzione(error)
+        : { testo: data?.errore || "nessuna risposta", nonPubblicata: false, senzaRisposta: false };
+      setErrore(nonPubblicata || senzaRisposta
+        ? `La copia di ${riga.master.nome} non si può ancora comporre: ${testo}. `
+          + "La firma è registrata e non si perde — appena la funzione è pubblicata, questo tasto la fa."
+        : `La copia non è stata composta: ${testo}`);
+      return;
+    }
+    const url = URL.createObjectURL(data);
+    if (finestra) finestra.location.href = url; else window.open(url, "_blank", "noopener");
+    // l'indirizzo si libera DOPO: revocato subito, la scheda appena
+    // aperta resta bianca
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+    setAvviso(`Copia di ${riga.master.nome} composta e archiviata: leggila, e quando va bene premi «Manda la copia» — parte questo file, non un altro.`);
+    await ricarica();
   }
 
   async function riapri(riga) {
@@ -211,7 +267,12 @@ export default function PaginaContrattiMaster({
         : `La copia non è stata composta: ${testo}`);
       return;
     }
-    setAvviso(`Copia rifatta e rimandata a ${riga.master.nome}.`);
+    // SI DICE CHE E' PARTITO IL FILE LETTO, non «rifatta»: e' la cosa
+    // che questo giro di lavoro garantisce, e se la pagina non la dice
+    // nessuno sa se vale.
+    setAvviso(data?.dallArchivio
+      ? `Mandata a ${riga.master.nome} la copia archiviata — quella che hai letto, non una rifatta.`
+      : `Copia composta e mandata a ${riga.master.nome}.`);
     await ricarica();
   }
 
@@ -460,13 +521,21 @@ export default function PaginaContrattiMaster({
                   )}
                 </div>
                 <Pastiglia tipo={grado} />
-                {grado === "firmato" && r.contratto.pdf_path && (
-                  <button type="button" style={tastino} onClick={() => apri(r.contratto.pdf_path)}>Copia firmata →</button>
+                {/* UN TASTO PER LEGGERE, UNO PER MANDARE, e sono due
+                    gesti diversi: il primo compone il documento se non
+                    c'è e lo apre, il secondo lo spedisce. Prima
+                    «Fai la copia» faceva tutt'e due in un colpo, quindi
+                    la copia partiva senza che nessuno l'avesse vista. */}
+                {grado === "firmato" && (
+                  <button type="button" style={tastino} disabled={alLavoro === r.master.id}
+                    data-apri-copia={r.master.id} onClick={() => apriCopia(r)}>
+                    {alLavoro === r.master.id ? "…" : "Apri copia firmata"}
+                  </button>
                 )}
                 {grado === "firmato" && (
                   <button type="button" style={tastino} disabled={alLavoro === r.master.id}
-                    onClick={() => rigenera(r)}>
-                    {alLavoro === r.master.id ? "…" : r.contratto.pdf_path ? "Rimanda la copia" : "Fai la copia"}
+                    data-manda-copia={r.master.id} onClick={() => rigenera(r)}>
+                    {alLavoro === r.master.id ? "…" : r.contratto.copia_inviata_il ? "Rimanda la copia" : "Manda la copia"}
                   </button>
                 )}
                 {grado === "firmato" && (

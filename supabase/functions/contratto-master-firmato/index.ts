@@ -17,12 +17,31 @@
 // e' una funzione pubblica e non ha un gettone: si pubblica col controllo
 // del JWT acceso.
 //
-// Corpo: { contrattoId, rimanda?, prova? }
-//   - `prova: true` compone e restituisce l'esito SENZA archiviare e
-//     senza mandare niente: serve a guardare il documento prima;
-//   - `rimanda: true` rifa' la copia anche se c'e' gia' e la rimanda.
-//     Senza, una seconda chiamata sullo stesso contratto non spedisce
-//     due volte — una copia e' arrivata, e la seconda sarebbe rumore.
+// Corpo: { contrattoId, apri?, rimanda?, prova? }
+//   - `apri: true` restituisce il PDF e NON manda niente: e' il tasto
+//     «Apri copia firmata». Se la copia e' gia' archiviata torna QUELLA,
+//     senza ricomporla; se non c'e' la compone e l'archivia;
+//   - `rimanda: true` manda di nuovo anche se una copia era gia'
+//     partita — e manda QUELLA archiviata, non una rifatta;
+//   - `ricomponi: true` rifa' il documento da zero e riarchivia. E' il
+//     solo modo di cambiare il file, e oggi nessun tasto lo chiede: se
+//     in una copia c'e' qualcosa che non va (una foto del documento
+//     illeggibile) non si ricompone lo stesso materiale, si riapre il
+//     contratto e si rifirma. Resta per il giorno in cui serve;
+//   - `prova: true` compone e restituisce solo i numeri (pagine, peso,
+//     allegati scartati) senza archiviare e senza mandare.
+//
+// UN DOCUMENTO SOLO, COMPOSTO UNA VOLTA (01/12/2026). Il titolare:
+// «prima di spedire la copia firmata la vorrei aprire per vedere se
+// sono stati allegati documenti validi e se la forma e' valida», e poi:
+// «un tasto apri copia firmata che la genera in pdf per leggere tutto,
+// e quella sara' anche la copia che riceveranno le master».
+//
+// Da cui la regola, che e' l'unica cosa che rende quel controllo
+// sensato: **l'invio allega il file ARCHIVIATO, non una ricomposizione**.
+// Ricomponendo si manderebbe un documento che nessuno ha guardato —
+// identico nelle intenzioni, e mai confrontato con quello letto. Chi
+// vuole rifarlo passa da `rimanda`, che e' un gesto di una persona.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { creaPdfContrattoMaster } from "../_shared/contratto-master-pdf.ts";
 import { encodeBase64 } from "https://deno.land/std@0.224.0/encoding/base64.ts";
@@ -114,6 +133,8 @@ Deno.serve(async (req) => {
   const contrattoId = String(corpo.contrattoId || "").trim();
   const prova = corpo.prova === true;
   const rimanda = corpo.rimanda === true;
+  const ricomponi = corpo.ricomponi === true;
+  const apri = corpo.apri === true;
   if (!contrattoId) return json({ ok: false, errore: "Manca il contratto." }, 400);
 
   const { data: contratto, error: erroreContratto } = await admin
@@ -144,7 +165,23 @@ Deno.serve(async (req) => {
   let guasto: string | null = null;
   let pagine = 0;
   let scartate: string[] = [];
-  try {
+  // LA COPIA ARCHIVIATA VIENE PRIMA, ed e' il perno di tutto: e' il file
+  // che chi amministra ha aperto e letto, quindi e' quello che deve
+  // partire. Si ricompone solo se non c'e' (la prima volta) o se
+  // qualcuno ha chiesto `rimanda`. `prova` ricompone sempre, perche'
+  // serve a sapere cosa VERREBBE fuori adesso.
+  // E «RIMANDA» NON RICOMPONE, ed e' una distinzione che costa una riga
+  // e vale un documento: rimandare vuol dire «spedisci di nuovo quello
+  // che le avevo mandato», non «fanne un altro». Confondendo le due,
+  // premere «Rimanda la copia» spedirebbe un file diverso da quello che
+  // quella persona ha gia' in mano — e da quello che chi amministra ha
+  // letto.
+  let daArchivio = false;
+  if (!prova && !ricomponi && contratto.pdf_path) {
+    const vecchia = await scarica(SECCHIO, contratto.pdf_path);
+    if (vecchia?.length) { pdf = vecchia; daArchivio = true; }
+  }
+  if (!pdf) try {
     const esito = await creaPdfContrattoMaster({
       contratto,
       societa,
@@ -175,15 +212,47 @@ Deno.serve(async (req) => {
   // la mail non parte, quel documento deve esistere comunque e si
   // rimanda dal gestionale. Il contrario — mandare e non archiviare —
   // lascerebbe l'unica copia in una casella di posta.
-  const percorso = `contratti/${contratto.master_id}/contratto-firmato-${Date.now()}.pdf`;
-  const { error: erroreCaricamento } = await admin.storage.from(SECCHIO)
-    .upload(percorso, pdf, { contentType: "application/pdf", upsert: true });
-  if (erroreCaricamento) {
-    return json({ ok: false, errore: `La copia non è stata archiviata: ${erroreCaricamento.message}` }, 500);
+  let percorso = contratto.pdf_path as string | null;
+  if (!daArchivio) {
+    percorso = `contratti/${contratto.master_id}/contratto-firmato-${Date.now()}.pdf`;
+    const { error: erroreCaricamento } = await admin.storage.from(SECCHIO)
+      .upload(percorso, pdf, { contentType: "application/pdf", upsert: true });
+    if (erroreCaricamento) {
+      return json({ ok: false, errore: `La copia non è stata archiviata: ${erroreCaricamento.message}` }, 500);
+    }
+    await admin.from("master_contratti").update({
+      pdf_path: percorso, pdf_generato_il: new Date().toISOString(),
+    }).eq("id", contratto.id);
   }
-  await admin.from("master_contratti").update({
-    pdf_path: percorso, pdf_generato_il: new Date().toISOString(),
-  }).eq("id", contratto.id);
+
+  // «APRI COPIA FIRMATA»: si restituisce il documento e si esce. Non si
+  // manda niente — leggerlo non e' spedirlo — e il PDF torna come PDF,
+  // non in base64 dentro un JSON: `invoke` davanti a
+  // `application/pdf` consegna un Blob, e una foto di documento in
+  // base64 cresce di un terzo per niente. Pagine e allegati scartati
+  // viaggiano nelle intestazioni, che vanno ESPOSTE o il browser non le
+  // lascia leggere.
+  if (apri) {
+    // SI COPIANO I BYTE IN UN ArrayBuffer SUO. I tipi di Deno non
+    // accettano un `Uint8Array<ArrayBufferLike>` come corpo di una
+    // risposta — potrebbe poggiare su memoria condivisa — ed e' la
+    // stessa cosa che il 19/10/2026 fermava `crea-accesso` e
+    // `venditori-login`. Una copia e' quattro righe e nessun cast zitto.
+    const byte = new Uint8Array(pdf.length);
+    byte.set(pdf);
+    return new Response(byte.buffer, {
+      status: 200,
+      headers: {
+        ...corsHeaders,
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `inline; filename="${nomeFile.replace(/"/g, "")}"`,
+        "X-Pagine": String(pagine || 0),
+        "X-Dall-Archivio": daArchivio ? "1" : "0",
+        "X-Scartate": encodeURIComponent(scartate.join("|")),
+        "Access-Control-Expose-Headers": "x-pagine, x-scartate, x-dall-archivio",
+      },
+    });
+  }
 
   // GIA' MANDATA: non si rimanda da sola. Chi vuole rifarlo passa da
   // «Rimanda la copia», che e' un gesto di una persona.
@@ -244,7 +313,7 @@ Deno.serve(async (req) => {
   }
 
   return json({
-    ok: true, percorso, pagine, scartate,
+    ok: true, percorso, pagine, scartate, dallArchivio: daArchivio,
     a: { master: emailValida(suo) ? suo : null, accademia: nostro },
     errori: esiti,
   });
