@@ -6109,6 +6109,44 @@ Tre decisioni:
 dice «Fai la copia» invece di «Rimanda la copia», ma da solo si legge come
 una comodità e non come una cosa che manca a qualcuno.
 
+**E DAL BROWSER QUEL 404 NON SI VEDE (01/12/2026).** Il titolare ha
+ripremuto «Fai la copia» e ha letto **«Failed to send a request to the
+Edge Function»** — un errore diverso da quello di giovedì, e per un
+motivo che vale oltre questo caso. Misurato sul progetto vero:
+
+```
+OPTIONS /functions/v1/contratto-master-firmato  ->  404
+OPTIONS /functions/v1/cerca-indirizzo           ->  204
+```
+
+Il **controllo preliminare** del browser (il preflight CORS), davanti a
+una funzione che non c'è, riceve un **404** — e un preflight deve
+rispondere 2xx — quindi il browser **blocca la chiamata prima di
+spedirla**. Il 404 con `{"code":"NOT_FOUND"}` esiste e lo vede soltanto
+una `curl`: a JavaScript non arriva **nessuna** risposta, `invoke` torna
+un `FunctionsFetchError`, e **il riconoscimento scritto il 27/11 — che
+legge quel codice dal corpo — dal browser non può scattare mai.** Il
+rimedio era giusto e irraggiungibile: si vedeva solo premendo il tasto,
+che è quello che è successo.
+
+Adesso `dettaglioErroreFunzione` torna anche **`senzaRisposta`** e quel
+caso nomina **tutte e due** le cose che possono averlo prodotto — la
+connessione caduta e la funzione che non c'è — **senza spacciarne una
+per certa**: dire solo «controlla la rete» manderebbe a cercare un
+guasto che non esiste, e `nonPubblicata` resta un fatto provato dal
+corpo. La riga del contratto firmato dice la stessa frase che conta in
+tutti e due i casi: **la firma è registrata e non si perde**.
+
+**Una trappola da ricordare, che mi ha preso al primo giro:**
+`FunctionsFetchError` **ha** un `context` — ci mette dentro l'errore che
+il `fetch` ha lanciato, non una risposta (letto in
+`@supabase/functions-js`). Guardare se `context` esiste non distingue
+niente: si guarda se da quel `context` si può **leggere un corpo**.
+Scritta nell'altro modo, la correzione non sarebbe scattata mai, cioè
+avrei rifatto lo stesso difetto una seconda volta. Prove in
+`prove/errore-funzione.test.jsx` e
+`prove/chi-ha-aperto-il-contratto.test.jsx`, **provate rosse**.
+
 **DUE FUNZIONI DA PUBBLICARE DALLA CLI, e vanno lanciate dal titolare**
 (il classificatore dell'auto-mode nega `supabase functions deploy`; il
 canale MCP vuole il contenuto di ogni file, e qui sono 134 KB fra cui i

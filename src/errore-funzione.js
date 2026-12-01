@@ -18,6 +18,36 @@
 // vorrebbero dire due messaggi diversi per la stessa risposta.
 const NON_PUBBLICATA = "NOT_FOUND";
 
+// LA RICHIESTA CHE NON PARTE AFFATTO, e perche' va detta a parte
+// (01/12/2026). `invoke`, quando il `fetch` non riceve NESSUNA risposta,
+// torna un errore senza `context`: niente stato, niente corpo, e
+// `error.message` dice «Failed to send a request to the Edge Function».
+//
+// E UNA FUNZIONE NON PUBBLICATA, DAL BROWSER, FINISCE PROPRIO QUI —
+// misurato sul progetto vero l'1/12/2026, ed e' il difetto del rimedio
+// scritto il 27/11:
+//
+//   OPTIONS /functions/v1/contratto-master-firmato  ->  404
+//   OPTIONS /functions/v1/cerca-indirizzo           ->  204
+//
+// Il controllo preliminare del browser (il «preflight» CORS) davanti a
+// una funzione che non c'e' riceve un 404 — e un preflight deve
+// rispondere 2xx — quindi il browser BLOCCA la chiamata prima di
+// spedirla. Il 404 con `{"code":"NOT_FOUND"}` c'e', ma lo vede solo una
+// `curl`: a JavaScript non arriva nessuna risposta, e il
+// riconoscimento scritto il 27/11 (che legge quel corpo) dal browser
+// non puo' scattare mai. Si vedeva solo premendo il tasto per davvero,
+// ed e' quello che e' successo.
+//
+// Quindi questo caso nomina TUTTE E DUE le cose che possono averlo
+// prodotto, senza spacciarne una per certa: la connessione caduta e la
+// funzione che non c'e'. Dire solo «controlla la rete» manderebbe a
+// cercare un guasto che non esiste.
+const SENZA_RISPOSTA = "la richiesta non è nemmeno partita: o la connessione è caduta, "
+  + "oppure questa funzione non è pubblicata sul server — davanti a una funzione che non c'è "
+  + "il controllo preliminare del browser risponde 404 e blocca la chiamata. "
+  + "Ricarica la pagina e riprova: se succede ancora, la funzione va pubblicata";
+
 /**
  * IL CORPO SI LEGGE UNA VOLTA SOLA, e questo e' il punto da non
  * sbagliare: `Response.json()` consuma il flusso, quindi una seconda
@@ -47,6 +77,17 @@ async function corpoDi(error) {
 export async function dettaglioErroreFunzione(error) {
   const stato = statoErroreFunzione(error);
   const corpo = await corpoDi(error);
+  // NESSUNA RISPOSTA DA LEGGERE. `context` c'e' anche qui, e non e' una
+  // risposta: `FunctionsFetchError` ci mette dentro l'errore che il
+  // `fetch` ha lanciato (letto in @supabase/functions-js: `.catch(
+  // (fetchError) => { throw new FunctionsFetchError(fetchError) })`).
+  // Quindi non si guarda se `context` esiste — si guarda se da quel
+  // `context` si puo' leggere un corpo. Senza questa accortezza il
+  // riconoscimento non sarebbe scattato mai, cioe' avrei rifatto lo
+  // stesso difetto del 27/11 un'altra volta.
+  const senzaRisposta = error?.name === "FunctionsFetchError"
+    || (stato === null && typeof error?.context?.json !== "function"
+        && /failed to send a request/i.test(String(error?.message || "")));
   // UNA FUNZIONE NON PUBBLICATA RISPONDE 404 CON `message`, NON CON
   // `errore` (27/11/2026). Provato sul progetto vero:
   // `{"code":"NOT_FOUND","message":"Requested function was not found"}`.
@@ -57,9 +98,10 @@ export async function dettaglioErroreFunzione(error) {
   let testo;
   if (corpo?.errore) testo = String(corpo.errore);
   else if (nonPubblicata) testo = "questa funzione non è pubblicata sul server, quindi il tasto non può riuscire: non dipende da chi lo preme";
+  else if (senzaRisposta) testo = SENZA_RISPOSTA;
   else if (corpo?.message) testo = String(corpo.message);
   else testo = error?.message || "Non riuscito.";
-  return { testo, nonPubblicata, stato };
+  return { testo, nonPubblicata, senzaRisposta, stato };
 }
 
 /** Il solo motivo, per i punti che non hanno bisogno del resto. */
@@ -77,6 +119,19 @@ export async function testoErroreFunzione(error) {
 export async function funzioneNonPubblicata(error) {
   const { nonPubblicata } = await dettaglioErroreFunzione(error);
   return nonPubblicata;
+}
+
+/**
+ * IL TASTO POTREBBE NON POTER RIUSCIRE, e chi lo preme deve saperlo:
+ * vale sia quando il server ha detto che la funzione non c'e' (404
+ * `NOT_FOUND`, che si legge da una `curl`) sia quando la richiesta non
+ * e' partita affatto — che dal browser e' la forma in cui lo stesso
+ * guasto si presenta. Le due restano distinte nel dettaglio, perche'
+ * una e' un fatto e l'altra sono due ipotesi.
+ */
+export async function forseNonPubblicata(error) {
+  const { nonPubblicata, senzaRisposta } = await dettaglioErroreFunzione(error);
+  return nonPubblicata || senzaRisposta;
 }
 
 // Il codice di stato della risposta, quando c'e'. Serve a distinguere

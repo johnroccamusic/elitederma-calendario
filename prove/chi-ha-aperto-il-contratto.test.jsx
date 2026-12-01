@@ -367,7 +367,9 @@ describe("«Fai la copia» su una funzione non pubblicata", () => {
         luogo_firma: "Milano", contratto_firmato: { origine: "server" }, pdf_path: null,
       }],
       "/rest/v1/impostazioni_layout_tabelle": () => [{ valore: { aperta: true } }],
-      "/functions/v1/contratto-master-firmato": () => risposta,
+      // una `risposta` che e' una funzione si chiama: serve per far
+      // LANCIARE il fetch, cioe' il caso in cui la richiesta non parte
+      "/functions/v1/contratto-master-firmato": typeof risposta === "function" ? risposta : () => risposta,
     });
   }
 
@@ -383,6 +385,25 @@ describe("«Fai la copia» su una funzione non pubblicata", () => {
     expect(testo).toContain("La firma è registrata e non si perde");
     // e NON la frase che non dice niente
     expect(testo).not.toContain("non-2xx");
+    await p.smonta();
+  });
+
+  // E DAL BROWSER QUEL 404 NON SI VEDE (01/12/2026): il preflight della
+  // funzione che non c'e' risponde 404, il browser blocca la chiamata
+  // prima di spedirla, e `invoke` torna «Failed to send a request». Le
+  // due forme dello STESSO guasto devono dire la stessa cosa a chi
+  // guarda — soprattutto la frase che conta.
+  it("se la richiesta non parte nemmeno, dice le due cause e che la firma non si perde", async () => {
+    bancoCopia(() => { throw new TypeError("Load failed"); });
+    const p = await monta(<PaginaContrattiMaster />);
+    await attendi(150);
+    await clicca(p.tasto("Fai la copia"));
+    await attendi(150);
+    const testo = p.testo();
+    expect(testo).toContain("non è nemmeno partita");
+    expect(testo).toContain("non è pubblicata sul server");
+    expect(testo).toContain("La firma è registrata e non si perde");
+    expect(testo).not.toContain("Failed to send a request");
     await p.smonta();
   });
 

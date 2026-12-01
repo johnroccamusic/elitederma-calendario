@@ -192,10 +192,20 @@ export default function PaginaContrattiMaster({
       // registrata, la copia manca, e non c'è niente che chi preme possa
       // fare — invece di far credere a quella persona di aver sbagliato
       // lei (la regola del 25/11/2026).
-      const { testo, nonPubblicata } = error
+      //
+      // E DAL BROWSER QUEL 404 NON SI VEDE (01/12/2026). Il titolare ha
+      // ripremuto il tasto l'1/12 e ha letto «Failed to send a request
+      // to the Edge Function»: il controllo preliminare del browser,
+      // davanti a una funzione che non c'è, riceve un 404 e blocca la
+      // chiamata prima di spedirla, quindi a JavaScript non arriva
+      // nessun corpo da leggere e il riconoscimento di sopra non può
+      // scattare. Le due forme dello STESSO guasto si dicono adesso
+      // nello stesso modo — con la frase che resta quella che conta: la
+      // firma è registrata.
+      const { testo, nonPubblicata, senzaRisposta } = error
         ? await dettaglioErroreFunzione(error)
-        : { testo: data?.errore || "nessuna risposta", nonPubblicata: false };
-      setErrore(nonPubblicata
+        : { testo: data?.errore || "nessuna risposta", nonPubblicata: false, senzaRisposta: false };
+      setErrore(nonPubblicata || senzaRisposta
         ? `La copia di ${riga.master.nome} non si può ancora comporre: ${testo}. `
           + "La firma è registrata e non si perde — appena la funzione è pubblicata, questo tasto la fa."
         : `La copia non è stata composta: ${testo}`);

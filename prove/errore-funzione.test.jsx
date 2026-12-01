@@ -13,7 +13,7 @@ import { describe, it, expect } from "vitest";
 import React from "react";
 import AssistenteRegole from "../src/regole/AssistenteRegole.jsx";
 import ChiediAiDati from "../src/statistiche/ChiediAiDati.jsx";
-import { testoErroreFunzione, statoErroreFunzione } from "../src/errore-funzione.js";
+import { dettaglioErroreFunzione, forseNonPubblicata, testoErroreFunzione, statoErroreFunzione } from "../src/errore-funzione.js";
 import { monta, clicca, scrivi, attendi } from "./aiuto.js";
 import { rispondiCon } from "./preparazione.js";
 
@@ -30,6 +30,53 @@ describe("il motivo di un errore di edge function", () => {
   it("se il corpo non e' JSON tiene il messaggio che c'e'", async () => {
     const error = { message: "Failed to send a request to the Edge Function", context: new Response("<html>", { status: 504 }) };
     expect(await testoErroreFunzione(error)).toBe("Failed to send a request to the Edge Function");
+  });
+
+  // LA RICHIESTA CHE NON PARTE AFFATTO (01/12/2026). Il titolare ha
+  // ripremuto «Fai la copia» e ha letto «Failed to send a request to the
+  // Edge Function». Misurato lo stesso giorno: il controllo preliminare
+  // del browser (preflight) davanti a una funzione NON pubblicata
+  // riceve 404 — e un preflight deve rispondere 2xx — quindi la chiamata
+  // viene bloccata prima di partire e a JavaScript non arriva nessun
+  // corpo. Il riconoscimento del 27/11, che legge `code: NOT_FOUND` dal
+  // corpo, dal browser non puo' scattare mai.
+  it("quando la richiesta non parte, nomina TUTTE E DUE le cause", async () => {
+    class FintoFetchError extends Error {
+      constructor() {
+        super("Failed to send a request to the Edge Function");
+        this.name = "FunctionsFetchError";
+        // e `context` C'E': dentro c'e' l'errore del fetch, non una
+        // risposta. Guardare se esiste non basterebbe.
+        this.context = new TypeError("Load failed");
+      }
+    }
+    const { testo, senzaRisposta, nonPubblicata, stato } = await dettaglioErroreFunzione(new FintoFetchError());
+    expect(senzaRisposta).toBe(true);
+    expect(stato).toBe(null);
+    expect(testo).toContain("non è nemmeno partita");
+    expect(testo).toContain("connessione");
+    expect(testo).toContain("non è pubblicata sul server");
+    // non si spaccia per un fatto quello che sono due ipotesi
+    expect(nonPubblicata).toBe(false);
+    // e non resta la frase che non dice niente
+    expect(testo).not.toContain("Failed to send a request");
+  });
+
+  it("il 404 della piattaforma resta un FATTO, non un'ipotesi", async () => {
+    const error = { message: "Edge Function returned a non-2xx status code", context: rifiuto({ code: "NOT_FOUND", message: "Requested function was not found" }, 404) };
+    const d = await dettaglioErroreFunzione(error);
+    expect(d.nonPubblicata).toBe(true);
+    expect(d.senzaRisposta).toBe(false);
+    expect(await forseNonPubblicata(error)).toBe(true);
+  });
+
+  it("una risposta che c'è e non si legge NON è una richiesta che non parte", async () => {
+    // 504 con dentro dell'HTML: il server ha risposto, quindi la causa
+    // non è il preflight e dirlo manderebbe a cercare la cosa sbagliata
+    const error = { message: "Failed to send a request to the Edge Function", context: new Response("<html>", { status: 504 }) };
+    const d = await dettaglioErroreFunzione(error);
+    expect(d.senzaRisposta).toBe(false);
+    expect(await forseNonPubblicata(error)).toBe(false);
   });
 
   it("senza nemmeno un messaggio non resta muto", async () => {
