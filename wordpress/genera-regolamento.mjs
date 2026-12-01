@@ -1,21 +1,32 @@
 // Compone la pagina «Regolamento di partecipazione» per il sito.
 //
-// PRENDE I PUNTI 1-11 DAL FILE DEL CONTRATTO e non li riscrive: sono le
+// PRENDE I PUNTI DAL FILE DEL CONTRATTO e non li riscrive: sono le
 // clausole che le allieve sottoscrivono col modulo, e due versioni che
 // si scostano di una parola vogliono dire che sul sito c'e' scritta una
 // cosa e nel contratto un'altra.
 //
-// IL PUNTO 12 E' NUOVO, dettato dal titolare l'1/12/2026, e sta IN
-// CODA: i punti 1-11 non si rinumerano perche' il testo si cita da se'
-// («ai sensi del Punto 7», «Punto 3, lett. g)») e spostare i numeri
-// manderebbe quei rimandi su un punto diverso.
+// IL CAPITOLO NUOVO E' IL PUNTO 11, dettato dal titolare l'1/12/2026, e
+// IL FORO SCENDE AL 12. Il primo giro l'aveva messo in coda, dopo legge
+// applicabile e foro competente: il titolare l'ha scartato con la
+// ragione giusta — «sa proprio di manomissione». Le clausole finali
+// stanno in fondo in qualunque contratto, e qualcosa aggiunto DOPO di
+// loro si legge come un'aggiunta fatta a posteriori.
+//
+// RINUMERARE COSTA UNA COSA, E VA SAPUTA: il modulo che si firma cita i
+// numeri — «Punto 11, lett. c): foro di Roma» nelle clausole degli
+// artt. 1341-1342, «composto da 11 punti» e «(Punti da 1 a 11)» nelle
+// spunte. Finche' quelle tre righe non seguono, il sito dice 12 punti e
+// il modulo 11: e' una decisione del titolare, perche' cambia cio' che
+// si firma. Nessun capoverso del testo rimanda al Punto 11 (verificato:
+// i rimandi interni sono ai Punti 1-9), quindi dentro il regolamento
+// non si rompe nessun riferimento.
 import { SEZIONI } from "/Users/johncobra/Documents/elitederma-calendario/src/iscrizione/contenuto.js";
 import { writeFileSync } from "node:fs";
 
 const regolamento = SEZIONI.find((s) => s.chiave === "regolamento");
 
-const PUNTO_12 = {
-  titolo: "PUNTO 12 – ISCRIZIONE AI CORSI E CONDIZIONI PROMOZIONALI",
+const PUNTO_11 = {
+  titolo: "PUNTO 11 – REGOLAMENTO ISCRIZIONE A FIERE ED EVENTI: CONDIZIONI PROMOZIONALI",
   punti: [
     "a) Formalizzazione dell’iscrizione. L’iscrizione a un corso Elitederma Academy si considera formalizzata solo quando sono soddisfatte entrambe queste condizioni:",
     "• la consegna del modulo di iscrizione compilato e firmato;",
@@ -28,7 +39,14 @@ const PUNTO_12 = {
   ],
 };
 
-const blocchi = [...regolamento.blocchi, PUNTO_12];
+// Il capitolo nuovo entra PRIMA delle clausole finali, e il titolo di
+// quelle finali si riscrive con il numero dopo. Si riconoscono dal
+// titolo e non dalla posizione: se un giorno il regolamento cresce, un
+// indice inchiodato infilerebbe le promozioni in mezzo a un altro punto.
+const iForo = regolamento.blocchi.findIndex((b) => /FORO COMPETENTE/.test(b.titolo));
+if (iForo === -1) throw new Error("non trovo il punto della legge applicabile: il foglio non si compone a meta'");
+const foro = { ...regolamento.blocchi[iForo], titolo: regolamento.blocchi[iForo].titolo.replace(/^PUNTO 11/, "PUNTO 12") };
+const blocchi = [...regolamento.blocchi.slice(0, iForo), PUNTO_11, foro];
 
 // Una riga che comincia con un trattino o un pallino e' una voce di
 // elenco dentro la lettera che la precede, non un capoverso suo: sul
