@@ -1158,6 +1158,112 @@ corso: la riga «Importo da pagare al corso», che è la **quota saldo**
 seconda richiama la prima, ma se un giorno si legge come una
 contraddizione va rinominata la riga, non il totale.
 
+### Le immagini dentro il testo di una campagna (01/12/2026)
+
+Il titolare: «nell'editor della mailing list che abbiamo costruito puoi
+fare in modo che io possa inserire immagini nel testo?».
+
+**Il tasto c'era, e chiedeva la cosa che mancava.** Dal 30/10
+«Immagine» apriva una domanda — *l'indirizzo dell'immagine, dev'essere
+già online: le mail non portano file* — cioè pretendeva che l'immagine
+stesse già da qualche parte su internet. Era vero e inutile: il lavoro
+che non c'era è proprio quel «da qualche parte».
+
+**UN'IMMAGINE IN UNA MAIL È UN LINK, non un allegato**, e da lì scende
+tutto il resto. Il programma di posta la scarica quando il messaggio si
+apre — stasera, o fra sei mesi, dalla casella di qualcuno che non ha
+nessuna sessione del gestionale. Quindi il secchio **`campagne-immagini`
+è pubblico in lettura**, e non è una distrazione: un link firmato scade,
+e una mail si riapre. Si scrive solo con una sessione, come gli altri
+tredici secchi pubblici dal 18/10. **Le immagini non si cancellano con
+la campagna**, nemmeno se la campagna si annulla: quel messaggio è nelle
+caselle di chi l'ha ricevuto, e un'immagine cancellata diventa un
+riquadro rotto dentro una mail già spedita.
+
+**`data:` E `blob:` SONO IL GUASTO CHE NON SI VEDEVA**, ed è la parte
+che vale più del tasto. Incollando uno screenshot nel riquadro
+`contentEditable` il browser mette da sé un `<img>` con l'immagine
+dentro (`data:`) o un riferimento alla scheda aperta (`blob:`):
+**nell'anteprima si vede benissimo — è la stessa scheda — e nella
+casella di ventiquattromila persone non arriva niente.** Gmail, Outlook
+e Mail buttano via le `data:` nelle immagini, e un `blob:` fuori da
+quella scheda non esiste. Chi scrive non aveva **nessun** modo di
+accorgersene. Per questo incollare e trascinare non si lasciano fare al
+browser: si intercettano, il file si carica e nel testo entra
+l'indirizzo vero. Due prove lo inchiodano, e incollare del **testo**
+resta quello che è sempre stato.
+
+**Si rimpicciolisce prima di caricare.** La cornice della mail è larga
+560 pixel (`APRE_HTML`): si carica a **1120**, il doppio per gli schermi
+fitti, e una foto da telefono passa da quattro mega a duecento chili.
+Non è pignoleria — quella foto la scaricheranno in ventiquattromila,
+molti col telefono in giro. Il **PNG resta PNG**: convertito in JPEG, un
+logo col fondo trasparente si ritrova il fondo **nero** dentro la mail,
+e i loghi sono la cosa che si caricherà più spesso. La **GIF non si
+tocca affatto**: ridisegnarla su una tela terrebbe il primo fotogramma e
+butterebbe l'animazione, cioè il motivo per cui è una GIF.
+
+**E QUELLO CHE NON SI SA CONVERTIRE SI RIFIUTA**, invece di partire. Una
+foto **HEIC** scattata con l'iPhone e caricata dal Mac: Safari la sa
+decodificare, Chrome no, e **nessun programma di posta la mostra**. Lì
+il tasto dice di no e dice cosa fare («apri la foto, salvala in JPEG») —
+meglio un rifiuto letto da una persona che un riquadro vuoto letto da
+tutti. Stessa cosa oltre i 2 MB.
+
+**Il tasto È il campo file**, dentro una `label`, e il tocco arriva
+all'input senza passare da JavaScript: su iPhone un input nascosto
+aperto con `.click()` funziona **una volta sola**, e chi entra in
+fotocamera e torna indietro non allega più niente (lezione del modulo di
+iscrizione, 22/10). **E il punto dove infilarla si ricorda**: scegliere
+un file porta via il fuoco dal riquadro e in mezzo c'è un caricamento
+che dura, quindi il cursore si salva prima. Senza un punto salvato
+l'immagine va **in fondo**, che è il posto onesto — una in fondo si
+sposta, una che non compare sembra un tasto rotto.
+
+**Il tag è scritto per i programmi di posta, non per un browser**
+(`tagImmagine`): `width` come **attributo**, perché Outlook sul CSS
+delle immagini fa quello che vuole ma l'attributo lo rispetta;
+`max-width:100%` o su un telefono da 360 punti un'immagine da 560
+sfonda la colonna; `height:auto` o la proporzione si perde appena la
+larghezza cede; `display:block` perché da `inline` i client lasciano
+sotto una striscia bianca che sembra un errore di impaginazione. Una
+larghezza non si **gonfia**: un logo da 240 resta 240.
+
+**E L'IMMAGINE NON SPARISCE DALLA PARTE IN TESTO.** Ogni mail parte in
+due versioni, HTML e testo semplice, e il testo lo ricava `htmlInTesto`
+buttando via i tag: una mail di sola locandina aveva la parte in testo
+**vuota**. Due conseguenze, e la seconda è peggiore — chi legge in testo
+semplice non vedeva niente, e **una mail HTML ricca con la parte testo
+vuota è uno dei segnali che gli antispam pesano**, su un dominio da cui
+partono anche le conferme dei moduli e le copie dei contratti firmati.
+Adesso si legge `[immagine: Locandina PMU]`, e **una locandina che si
+preme porta con sé il suo indirizzo** — quella regola viene prima delle
+altre due, o passando da loro il link si perderebbe.
+
+**La pagina dice la cosa che un tasto non può risolvere:** molti
+programmi di posta le immagini non le mostrano finché non si preme
+«mostra immagini», quindi **quello che conta va scritto anche in
+parole**. Una mail fatta di sola immagine, lì, resta vuota.
+
+Migrazione `20261201120000_le_immagini_delle_campagne.sql` (secchio
+pubblico, 5 MB, solo immagini, una policy `to authenticated`; il
+rollback **avverte** che cancellare il secchio apre rotte le mail già
+spedite). Nessun dato toccato. Prove in
+`prove/immagini-nelle-mail.test.jsx` (24): le regole pure e la pagina
+**montata e premuta** — il file scelto che finisce nella cartella di
+*quella* campagna, lo screenshot incollato che non lascia un `data:`, la
+foto HEIC che non carica **niente**, e la campagna in invio dove non si
+carica più (duecento persone hanno già quel testo). **Provate rosse**
+rimettendo i due buchi: cadono tre prove.
+
+**Da sapere, ed è il limite di sempre:** la parte in testo la compone il
+**server**, e `crm-campagna-invia` in produzione è ancora la **v2 del
+31/10** (vedi «Fai la copia» del 27/11, dove la stessa funzione aspetta
+di essere pubblicata). Quindi le immagini nelle mail funzionano da
+subito — l'HTML è `corpo_html`, che passa di là così com'è — mentre
+`[immagine: …]` nella parte in testo arriva quando quella funzione viene
+pubblicata dalla CLI.
+
 ### Il Black Friday è chiuso, e lo era in un posto su tre (01/12/2026)
 
 Il titolare: «accertati che il codice sconto del black Friday sia

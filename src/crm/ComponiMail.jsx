@@ -22,6 +22,14 @@ import { avvisoEmail, correzioneEmail } from "../iscrizione/email.js";
 import { Button } from "../ui/base.jsx";
 import { NAVY, MUTED, GOLD, CREAM_BORDER, GRAFITE, BG, fontBody, fontDisplay, inputStyle, stileTitoloPagina } from "../ui/stile.js";
 import { componiCampagna, SEGNAPOSTI_CAMPAGNA } from "../../supabase/functions/_shared/email.js";
+import { altDaNome, indirizzoBuono, LARGHEZZA_MAIL, nomeArchivio, preparaImmagine, tagImmagine } from "./immagine-mail.js";
+
+// IL SECCHIO DELLE IMMAGINI DI CAMPAGNA (migrazione 20261201120000). E'
+// PUBBLICO in lettura, ed e' l'unica forma possibile: chi apre la mail
+// e' un programma di posta che scarica l'immagine da internet, senza
+// nessuna sessione del gestionale, stasera o fra sei mesi. Si scrive
+// solo con una sessione.
+export const SECCHIO_IMMAGINI = "campagne-immagini";
 
 export const STATI_CAMPAGNA = {
   bozza: "Bozza", pronta: "Pronta", in_invio: "In invio", inviata: "Inviata", annullata: "Annullata",
@@ -88,29 +96,138 @@ const TASTI_EDITOR = [
   { comando: "insertUnorderedList", testo: "• Elenco", titolo: "Elenco puntato" },
 ];
 
-function Editor({ htmlIniziale, onCambia, disabilitato }) {
+// L'EDITOR, E IL PEZZO CHE MANCAVA: UN'IMMAGINE SI CARICA.
+//
+// Fino al 01/12/2026 il tasto «Immagine» chiedeva un INDIRIZZO, cioe'
+// pretendeva che l'immagine stesse gia' online da qualche parte — che e'
+// esattamente il lavoro che non c'era. Adesso i gesti sono tre e sono
+// tutti e tre lo stesso gesto per chi scrive: si scegli un file, si
+// incolla uno screenshot, si trascina dentro un'immagine.
+//
+// INCOLLARE E TRASCINARE NON SI LASCIANO FARE AL BROWSER, ed e' la parte
+// che non si vede. Da se' il browser mette un `<img>` con l'immagine
+// dentro (`data:`) o un riferimento alla scheda aperta (`blob:`): si
+// vede nell'anteprima — e' la stessa scheda — e non si vede in nessuna
+// delle caselle di chi la riceve. Quindi si intercetta, si carica il
+// file e si mette l'indirizzo vero. Vedi `immagine-mail.js`.
+//
+// IL TASTO E' IL CAMPO FILE, dentro una `label`, e il tocco arriva
+// all'input senza passare da JavaScript: su iPhone un input nascosto
+// aperto con `.click()` funziona UNA volta sola, e chi entra in
+// fotocamera e torna indietro non riesce piu' ad allegare niente. E'
+// la lezione del modulo di iscrizione, 22/10/2026.
+//
+// E IL PUNTO DOVE INFILARLA SI RICORDA. Scegliere un file porta via il
+// fuoco dal riquadro, e in mezzo c'e' un caricamento che dura: senza il
+// punto salvato l'immagine finirebbe dove capita. Se il punto non c'e'
+// (nessuno ha ancora scritto niente) va in fondo, che e' il posto
+// honesto: un'immagine in fondo si sposta, una che non compare sembra
+// un tasto rotto.
+function Editor({ htmlIniziale, onCambia, disabilitato, cartella = "bozze" }) {
   const area = useRef(null);
   const seminato = useRef(false);
+  const punto = useRef(null);
+  const [caricando, setCaricando] = useState(false);
+  const [erroreImg, setErroreImg] = useState("");
   useEffect(() => {
     if (area.current && !seminato.current) { area.current.innerHTML = htmlIniziale || "<p></p>"; seminato.current = true; }
   }, [htmlIniziale]);
+  const ricorda = () => {
+    try {
+      const sel = window.getSelection?.();
+      if (!sel || !sel.rangeCount) return;
+      const r = sel.getRangeAt(0);
+      if (area.current?.contains(r.commonAncestorContainer)) punto.current = r.cloneRange();
+    } catch { /* un browser che non sa dire dov'e' il cursore: si va in fondo */ }
+  };
   const esegui = (comando, valore = null) => {
     area.current?.focus();
     try { document.execCommand(comando, false, valore); } catch { /* jsdom non ce l'ha: pazienza */ }
     onCambia(area.current?.innerHTML || "");
   };
+  // Mettere dell'HTML dove sta il cursore. `insertHTML` non c'e' in
+  // jsdom e in qualche browser e' spento: si guarda se ha scritto
+  // davvero, confrontando il prima e il dopo, e altrimenti si accoda.
+  const inserisci = (html) => {
+    const area0 = area.current;
+    if (!area0) return;
+    area0.focus();
+    try {
+      const sel = window.getSelection?.();
+      if (sel && punto.current) { sel.removeAllRanges(); sel.addRange(punto.current); }
+    } catch { /* niente: si accoda */ }
+    const prima = area0.innerHTML;
+    let fatto = false;
+    try { fatto = document.execCommand("insertHTML", false, html) === true; } catch { fatto = false; }
+    if (!fatto || area0.innerHTML === prima) area0.insertAdjacentHTML("beforeend", html);
+    punto.current = null;
+    onCambia(area0.innerHTML || "");
+  };
   const link = () => {
     const url = window.prompt("Indirizzo del link (con https://):");
     if (url) esegui("createLink", url.trim());
   };
-  const immagine = () => {
-    const url = window.prompt("Indirizzo dell'immagine (con https://). Dev'essere già online: le mail non portano file.");
-    if (url) esegui("insertImage", url.trim());
+  const immagineDaIndirizzo = () => {
+    ricorda();
+    const scritto = window.prompt("Indirizzo di un'immagine già online (con https://):");
+    if (!scritto) return;
+    const url = indirizzoBuono(scritto);
+    if (!url) { setErroreImg("Quello non è un indirizzo che un programma di posta sa aprire: deve cominciare con http:// o https://."); return; }
+    setErroreImg("");
+    inserisci(tagImmagine({ url, alt: "immagine" }));
+  };
+  // Il giro di una foto: si rimpicciolisce qui, va nel secchio, e
+  // nell'editor entra il suo indirizzo. Se qualcosa non riesce lo si
+  // legge: una mail con un buco al posto dell'immagine la vedrebbero
+  // tutti tranne chi l'ha scritta.
+  const carica = async (file) => {
+    if (!file || disabilitato) return;
+    setErroreImg("");
+    setCaricando(true);
+    try {
+      const pronta = await preparaImmagine(file);
+      if (pronta.errore) { setErroreImg(pronta.errore); return; }
+      const percorso = `${cartella}/${nomeArchivio(file.name, pronta.tipo)}`;
+      const { error } = await supabase.storage.from(SECCHIO_IMMAGINI).upload(percorso, pronta.blob, { contentType: pronta.tipo, upsert: false });
+      if (error) { setErroreImg(`Non sono riuscito a caricare l'immagine: ${error.message}`); return; }
+      const url = supabase.storage.from(SECCHIO_IMMAGINI).getPublicUrl(percorso)?.data?.publicUrl;
+      if (!url) { setErroreImg("L'immagine è stata caricata ma non sono riuscito a ricavarne l'indirizzo: riprova."); return; }
+      inserisci(tagImmagine({ url, alt: altDaNome(file.name), larghezza: pronta.larghezza }));
+    } finally {
+      setCaricando(false);
+    }
   };
   const segnaposto = (k) => esegui("insertText", `{${k}}`);
+  const scelta = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    carica(file);
+  };
+  const immagineIncollata = (lista) => {
+    for (const el of Array.from(lista || [])) {
+      const f = typeof el?.getAsFile === "function" ? el.getAsFile() : el;
+      if (f && String(f.type || "").startsWith("image/")) return f;
+    }
+    return null;
+  };
+  const incolla = (e) => {
+    const file = immagineIncollata(e.clipboardData?.items);
+    if (!file) return; // testo normale: lo incolla il browser come sempre
+    e.preventDefault();
+    ricorda();
+    carica(file);
+  };
+  const trascina = (e) => {
+    const file = immagineIncollata(e.dataTransfer?.files);
+    if (!file) return;
+    e.preventDefault();
+    ricorda();
+    carica(file);
+  };
+  const stileTasto = { ...fontBody, fontSize: 12, color: NAVY, background: "#fff", border: `1px solid ${CREAM_BORDER}`, borderRadius: 7, padding: "4px 9px", cursor: "pointer" };
   const tasto = (p, i) => (
     <button key={i} type="button" title={p.titolo} disabled={disabilitato} onMouseDown={(e) => e.preventDefault()} onClick={p.onClick || (() => esegui(p.comando, p.valore ?? null))}
-      style={{ ...fontBody, fontSize: 12, color: NAVY, background: "#fff", border: `1px solid ${CREAM_BORDER}`, borderRadius: 7, padding: "4px 9px", cursor: "pointer", ...(p.stile || {}) }}>
+      style={{ ...stileTasto, ...(p.stile || {}) }}>
       {p.testo}
     </button>
   );
@@ -119,16 +236,40 @@ function Editor({ htmlIniziale, onCambia, disabilitato }) {
       <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 6, alignItems: "center" }}>
         {TASTI_EDITOR.map(tasto)}
         {tasto({ testo: "Link", titolo: "Inserisci un link", onClick: link }, "link")}
-        {tasto({ testo: "Immagine", titolo: "Inserisci un'immagine da un indirizzo", onClick: immagine }, "img")}
+        {/* il tasto E' il campo file: su iPhone e' l'unica forma che
+            funziona sempre (modulo di iscrizione, 22/10/2026) */}
+        <label title="Carica un'immagine dal computer o dal telefono" data-carica-immagine
+          style={{ ...stileTasto, display: "inline-flex", alignItems: "center", gap: 5, opacity: disabilitato || caricando ? 0.55 : 1, cursor: disabilitato || caricando ? "default" : "pointer", fontWeight: 700 }}>
+          {caricando ? "Carico…" : "Immagine"}
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={disabilitato || caricando} onChange={scelta} style={{ display: "none" }} />
+        </label>
+        {tasto({ testo: "da indirizzo", titolo: "Inserisci un'immagine già online, dal suo indirizzo", onClick: immagineDaIndirizzo, stile: { fontSize: 11.5, color: MUTED } }, "img-url")}
         <span style={{ ...fontBody, fontSize: 11, color: MUTED, marginLeft: 6 }}>Segnaposti:</span>
         {SEGNAPOSTI_CAMPAGNA.map((k) => tasto({ testo: `{${k}}`, titolo: `Mette ${k} della persona`, onClick: () => segnaposto(k), stile: { color: GOLD, fontWeight: 700 } }, k))}
       </div>
       <div
         ref={area} contentEditable={!disabilitato} suppressContentEditableWarning data-editor
-        onInput={() => onCambia(area.current?.innerHTML || "")}
-        onBlur={() => onCambia(area.current?.innerHTML || "")}
+        onInput={() => { ricorda(); onCambia(area.current?.innerHTML || ""); }}
+        onKeyUp={ricorda}
+        onMouseUp={ricorda}
+        onBlur={() => { ricorda(); onCambia(area.current?.innerHTML || ""); }}
+        onPaste={incolla}
+        onDrop={trascina}
         style={{ ...fontBody, fontSize: 14.5, lineHeight: 1.55, color: NAVY, minHeight: 260, padding: "12px 14px", background: disabilitato ? "#FAF8F3" : "#fff", border: `1px solid ${CREAM_BORDER}`, borderRadius: 10, outline: "none", overflowWrap: "anywhere" }}
       />
+      {erroreImg && (
+        <div data-errore-immagine style={{ ...fontBody, fontSize: 12, lineHeight: 1.5, color: "#C0392B", background: "#FBEBE9", border: "1px solid #F0C8C2", borderRadius: 9, padding: "8px 10px", marginTop: 6 }}>
+          {erroreImg}
+        </div>
+      )}
+      {!disabilitato && (
+        <div style={{ ...fontBody, fontSize: 11.5, color: MUTED, marginTop: 6, lineHeight: 1.5 }}>
+          Le immagini si caricano col tasto, si incollano (⌘V) e si trascinano dentro: vanno online da sole e si
+          rimpiccioliscono a {LARGHEZZA_MAIL * 2} pixel, la larghezza della mail è {LARGHEZZA_MAIL}.
+          <b> Quello che conta scrivilo anche in parole:</b> molti programmi di posta le immagini non le mostrano
+          finché non si preme «mostra immagini», e una mail fatta di sola immagine lì resta vuota.
+        </div>
+      )}
     </div>
   );
 }
@@ -435,7 +576,7 @@ export default function ComponiMail({ campagnaIniziale = null, filtri = {}, rias
             </label>
             <div>
               <span style={etichetta}>Testo</span>
-              <Editor htmlIniziale={campagnaIniziale?.corpo_html || ""} onCambia={setCorpoHtml} disabilitato={bloccata} />
+              <Editor htmlIniziale={campagnaIniziale?.corpo_html || ""} onCambia={setCorpoHtml} disabilitato={bloccata} cartella={campagna?.id || "bozze"} />
               <div style={{ ...fontBody, fontSize: 11.5, color: MUTED, marginTop: 6, lineHeight: 1.5 }}>
                 In fondo a ogni mail vanno da soli chi siamo, perché la persona la riceve e il link per non riceverne più: non si tolgono.
               </div>

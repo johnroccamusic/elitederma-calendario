@@ -185,6 +185,27 @@ export function htmlInTesto(html) {
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|h[1-6]|li|tr)>/gi, "\n")
     .replace(/<li[^>]*>/gi, "• ")
+    // UN'IMMAGINE NON SPARISCE DALLA PARTE IN TESTO (01/12/2026). Ogni
+    // mail parte in due versioni, HTML e testo semplice, e il testo lo
+    // ricava questa funzione buttando via i tag: da quando nelle
+    // campagne si possono infilare immagini, una mail fatta di sola
+    // locandina aveva la parte in testo VUOTA. Due conseguenze, e la
+    // seconda e' peggiore: chi legge in testo semplice non vedeva
+    // niente, e una mail HTML ricca con la parte in testo vuota e' uno
+    // dei segnali che gli antispam pesano — su un dominio da cui
+    // partono anche le conferme dei moduli non e' un rischio da
+    // correre.
+    //
+    // L'IMMAGINE CHE E' UN LINK ha la sua riga, e viene per prima: una
+    // locandina che si preme e' il modo normale di fare una campagna, e
+    // passando dalle due regole qui sotto l'indirizzo si perderebbe —
+    // resterebbe «[immagine: X]» e nessun posto dove andare.
+    .replace(/<a [^>]*href="([^"]*)"[^>]*>\s*(<img\b[^>]*>)\s*<\/a>/gi, (m, href, img) => {
+      const alt = (/\balt="([^"]*)"/i.exec(img)?.[1] || "").trim();
+      return `\n[immagine${alt ? `: ${alt}` : ""}] (${href})\n`;
+    })
+    .replace(/<img\b[^>]*\balt="([^"]*)"[^>]*>/gi, (m, alt) => (alt.trim() ? `\n[immagine: ${alt.trim()}]\n` : "\n[immagine]\n"))
+    .replace(/<img\b[^>]*>/gi, "\n[immagine]\n")
     .replace(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/gi, (m, href, testo) => `${testo} (${href})`)
     .replace(/<[^>]+>/g, "")
     .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
