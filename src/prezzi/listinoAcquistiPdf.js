@@ -30,6 +30,7 @@ import {
   prezzoDaStampare, SPEDIZIONE_PCT_DEFAULT,
 } from "./listinoAcquisti.js";
 import { PAROLE, repartoTradotto, moneteDisponibili, importo, scriviImporto, cambiValidi } from "./listinoAcquistiLingue.js";
+import { scriviCambio, FONTE_BCE } from "./cambi.js";
 
 const A4 = { larghezza: 595.28, altezza: 841.89 };
 const MARGINE = 34;
@@ -311,9 +312,16 @@ export async function creaListinoAcquistiPdf(righe, {
   // scrivere di quando è.
   const data = new Date().toLocaleDateString("it-IT", { timeZone: "Europe/Rome" });
   const rigaSocieta = righeSocieta.length ? righeSocieta.join("  ·  ") : "Elitederma";
+  // IL CAMBIO SI SCRIVE CON QUATTRO DECIMALI, come lo pubblica la BCE:
+  // 7,23 al posto di 7,2306 su duecento prodotti si vede nel totale. E
+  // porta sempre LA SUA DATA e da dove viene — un prezzo convertito con
+  // un cambio di tre mesi fa e' un prezzo sbagliato, e l'unica difesa e'
+  // dire di quando e'.
   const rigaCambio = colonne.length > 1
-    ? `1 EUR = ${colonne.filter((col) => col.codice !== "EUR").map((col) => `${scriviImporto(col.cambio, col.codice)} ${col.codice}`).join("  ·  ")}`
-      + (c.data ? `  (${PAROLE.cambio.it} ${c.data})` : "")
+    ? `1 EUR = ${colonne.filter((col) => col.codice !== "EUR").map((col) => `${scriviCambio(col.cambio)} ${col.codice}`).join("  ·  ")}`
+      + (c.data
+        ? `  — ${c.fonte === FONTE_BCE ? "BCE / ECB" : `${PAROLE.cambio.it} / ${PAROLE.cambio.en}`} ${c.data}`
+        : "")
     : "";
   pdf.getPages().forEach((pg, i) => {
     pg.drawLine({ start: { x: MARGINE, y: 42 }, end: { x: destraPagina, y: 42 }, thickness: 0.6, color: colore(BORDO) });

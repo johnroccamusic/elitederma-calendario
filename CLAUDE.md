@@ -1673,14 +1673,42 @@ affatto. Il PDF ha **il posto** dove quelle traduzioni compariranno
 `prodotti_shop`, perché una colonna che sembra viva e non lo è è peggio
 di una che manca.
 
-**IL CAMBIO NON SI INVENTA.** I due cambi (1 € → USD, 1 € → CNY) si
-scrivono in pagina e nascono **vuoti**: un cambio scritto da me sarebbe un
-prezzo falso su un foglio che va a un fornitore, e nessuno lo metterebbe
-in dubbio perché l'ha scritto l'app. Senza, il listino esce **solo in
-euro** e lo dice. **La data la scrive il salvataggio**, non chi batte, e
-finisce sul PDF: un cambio con una data messa a mano può dire «oggi» su un
-numero di tre mesi fa. Virgola per euro e yuan, punto per il dollaro — un
+**I CAMBI SE LI PRENDE DA SOLO, OGNI GIORNO** (chiesto subito dopo: «i
+cambi rilevi ogni giorno quelli aggiornati»). La fonte sono i **cambi di
+riferimento della BCE**, via `api.frankfurter.dev`: pubblici, senza
+chiave, **con la CORS aperta** — quindi li chiede il browser e **non
+serve nessuna edge function da pubblicare**, cioè la cosa funziona dal
+momento in cui la pagina è online. Si leggono all'apertura della pagina e
+col tasto «Aggiorna dalla BCE», e si **scrivono solo se è cambiato
+qualcosa**: salvare lo stesso numero a ogni apertura farebbe sembrare
+«aggiornato oggi» un cambio fermo da venerdì.
+
+**LA DATA DEL CAMBIO NON È «OGGI», ed è il punto da non sbagliare:** la
+BCE pubblica nei giorni lavorativi, verso le 16. Di domenica il più
+recente è quello di **venerdì**, e scrivere «oggi» su quel numero sarebbe
+una data falsa su un foglio che va a un fornitore. Si tiene la data che
+dice la fonte, e il PDF la stampa insieme a da dove viene: «1 EUR =
+1,0856 USD · 7,2306 CNY — BCE / ECB 02/12/2026». **Quattro decimali**,
+come li pubblica la BCE: 7,23 al posto di 7,2306, su duecento prodotti,
+si vede nel totale.
+
+**E UN CAMBIO SCRITTO A MANO NON SI SOVRASCRIVE DA SOLO.** Le due caselle
+restano per chi ha un cambio suo — un accordo col fornitore, non il
+mercato — e quel cambio si marca `fonte: "a mano"`: l'aggiornamento
+automatico lo **lascia stare**, perché è una decisione e una decisione non
+si disfa in silenzio. La pagina lo dice e offre «Aggiorna dalla BCE», che
+è un gesto esplicito e la disfa.
+
+**Se i cambi non arrivano il listino non si ferma:** restano quelli di
+prima, con la loro data, e la pagina lo scrive. Un cambio vecchio
+dichiarato è molto meglio di un cambio nuovo inventato — e molto meglio
+di un listino che non esce. Senza nessun cambio il foglio esce **solo in
+euro** e lo dice. Virgola per euro e yuan, punto per il dollaro — un
 listino che le scrive tutte uguali si legge come tradotto male.
+
+**Nessun cron**, ed è voluto: l'unico che legge quei cambi è questa
+pagina, e la pagina se li prende quando si apre. Un lavoro notturno in
+più sarebbe una cosa da sorvegliare per niente.
 
 **IL CINESE NEL PDF HA BISOGNO DI UN FONT, e senza non esce.** I font di
 serie di pdf-lib sono **WinAnsi**: un carattere cinese disegnato con loro
@@ -1729,7 +1757,7 @@ regaliamo».
 
 Migrazione `20261202180000_il_font_cinese_del_listino_acquisti.sql` (il
 solo secchio del font, rollback dentro; nessun dato toccato). Prove in
-`prove/listino-acquisti.test.jsx` (52): le regole e i loro bordi, la
+`prove/listino-acquisti.test.jsx` (62): le regole e i loro bordi, la
 pagina **montata e le due spunte premute davvero** (compreso il controllo
 che scrivano nella chiave giusta e non in quella dell'altro listino), e
 il **PDF generato per davvero** — con le esclusioni, con un logo

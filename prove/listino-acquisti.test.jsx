@@ -25,6 +25,10 @@ import {
   PAROLE, REPARTI, LINGUE, repartoTradotto, moneteDisponibili, importo, conSimbolo, cambiValidi,
 } from "../src/prezzi/listinoAcquistiLingue.js";
 import { creaListinoAcquistiPdf, LATO_FOTO, sembraUnFont } from "../src/prezzi/listinoAcquistiPdf.js";
+import {
+  leggiCambiDelGiorno, cambiDiversi, dataItaliana, scriviCambio, frasesuiCambi,
+  INDIRIZZO_CAMBI, FONTE_BCE, FONTE_MANO,
+} from "../src/prezzi/cambi.js";
 import { monta, attendi, clicca, scrivi } from "./aiuto.js";
 import { rispondiCon } from "./preparazione.js";
 
@@ -196,7 +200,75 @@ describe("le tre monete", () => {
   });
 
   it("un cambio negativo o non numerico vale come assente", () => {
-    expect(cambiValidi({ usd: -1, cny: "x" })).toEqual({ usd: null, cny: null, data: null });
+    expect(cambiValidi({ usd: -1, cny: "x" })).toMatchObject({ usd: null, cny: null, data: null });
+  });
+});
+
+
+describe("i cambi si prendono da soli, ogni giorno", () => {
+  // «i cambi rilevi ogni giorno quelli aggiornati». La fonte è la BCE
+  // via api.frankfurter.dev: la chiede il browser, quindi non serve
+  // nessuna edge function da pubblicare.
+  const risposta = (corpo, ok = true) => async () => ({ ok, json: async () => corpo });
+
+  it("legge i cambi e LA LORO DATA, che non è «oggi»", async () => {
+    // la BCE pubblica nei giorni lavorativi: di domenica il più recente
+    // è quello di venerdì, e scrivere «oggi» su quel numero sarebbe una
+    // data falsa su un foglio che va a un fornitore
+    const c = await leggiCambiDelGiorno(risposta({ date: "2026-11-28", rates: { USD: 1.0856, CNY: 7.2306 } }));
+    expect(c.usd).toBe(1.0856);
+    expect(c.cny).toBe(7.2306);
+    expect(c.data).toBe("28/11/2026");
+    expect(c.fonte).toBe(FONTE_BCE);
+  });
+
+  it("chiede alla BCE, in euro, dollari e yuan", () => {
+    expect(INDIRIZZO_CAMBI).toContain("base=EUR");
+    expect(INDIRIZZO_CAMBI).toContain("USD");
+    expect(INDIRIZZO_CAMBI).toContain("CNY");
+  });
+
+  it("una risposta storta non diventa un cambio: torna niente", async () => {
+    // un cambio a zero vorrebbe dire un prezzo di zero dollari, cioè
+    // «ve lo regaliamo»
+    expect(await leggiCambiDelGiorno(risposta({ rates: { USD: 0, CNY: 7.2 } }))).toBe(null);
+    expect(await leggiCambiDelGiorno(risposta({ rates: {} }))).toBe(null);
+    expect(await leggiCambiDelGiorno(risposta({}, false))).toBe(null);
+  });
+
+  it("e se il sito è giù non lancia: il listino non si ferma per un cambio", async () => {
+    expect(await leggiCambiDelGiorno(async () => { throw new Error("rete"); })).toBe(null);
+  });
+
+  it("una data che non si capisce si lascia vuota invece di inventarla", () => {
+    expect(dataItaliana("2026-12-02")).toBe("02/12/2026");
+    expect(dataItaliana("domani")).toBe(null);
+    expect(dataItaliana(null)).toBe(null);
+  });
+
+  it("si riscrive solo se è cambiato qualcosa", () => {
+    // salvare lo stesso numero a ogni apertura farebbe sembrare
+    // «aggiornato oggi» un cambio fermo da venerdì
+    const vecchi = { usd: 1.0856, cny: 7.2306, data: "02/12/2026" };
+    expect(cambiDiversi(vecchi, { ...vecchi })).toBe(false);
+    expect(cambiDiversi(vecchi, { ...vecchi, usd: 1.09 })).toBe(true);
+    expect(cambiDiversi(vecchi, { ...vecchi, data: "03/12/2026" })).toBe(true);
+    expect(cambiDiversi(vecchi, null)).toBe(false);
+  });
+
+  it("un cambio si scrive con quattro decimali, come lo pubblica la BCE", () => {
+    // 7,23 al posto di 7,2306 su duecento prodotti si vede nel totale
+    expect(scriviCambio(7.2306)).toBe("7,2306");
+    expect(scriviCambio(1.0856)).toBe("1,0856");
+    expect(scriviCambio(0)).toBe("-");
+  });
+
+  it("e si dice sempre da dove viene e di quando è", () => {
+    expect(frasesuiCambi({ usd: 1.08, data: "02/12/2026", fonte: FONTE_BCE }))
+      .toBe("cambio di riferimento BCE del 02/12/2026");
+    expect(frasesuiCambi({ usd: 1.08, data: "02/12/2026", fonte: FONTE_MANO }))
+      .toBe("cambio scritto a mano del 02/12/2026");
+    expect(frasesuiCambi(null)).toBe(null);
   });
 });
 
@@ -369,17 +441,49 @@ describe("la pagina", () => {
     const p = await pagina();
     await scrivi(p.nodo.querySelector("[data-cambio-usd]"), "1,08");
     await scrivi(p.nodo.querySelector("[data-cambio-cny]"), "7,85");
-    await clicca(p.tasto("Salva i cambi"));
+    await clicca(p.tasto("Usa questi cambi"));
     await attendi(150);
     const salvati = valoreScritto("listino_acquisti_cambi");
     expect(salvati.usd).toBe(1.08);
     expect(salvati.cny).toBe(7.85);
-    // LA DATA LA SCRIVE IL SALVATAGGIO, non chi batte: un cambio con una
-    // data messa a mano può dire «oggi» su un numero di tre mesi fa
     expect(salvati.data).toBeTruthy();
+    // marcato «a mano»: così l'aggiornamento automatico non disfa una
+    // decisione in silenzio
+    expect(salvati.fonte).toBe(FONTE_MANO);
     const altre = p.nodo.querySelector('[data-altre-monete="Arizona"]');
     expect(altre.textContent).toContain("10.80");
     expect(altre.textContent).toContain("78,50");
+  });
+
+  it("all'apertura prova a leggere i cambi da sola", async () => {
+    // «i cambi rilevi ogni giorno quelli aggiornati»: la pagina li
+    // chiede appena si apre, e se non arrivano lo dice invece di
+    // lasciare credere che il foglio sia in tre monete
+    const chiamate = [];
+    rispondiCon({
+      "/auth/v1/user": { id: "u1" },
+      "v_prezzi_listini": LISTINO,
+      "impostazioni_layout_tabelle": [],
+      "intestazione_societa": { nome: "Elitederma" },
+      "frankfurter": (corpo, indirizzo) => { chiamate.push(indirizzo); return { date: "2026-12-02", rates: { USD: 1.0856, CNY: 7.2306 } }; },
+    });
+    const p = await monta(<PaginaListinoAcquisti onBack={() => {}} />);
+    await attendi(250);
+    expect(chiamate.length, "ha chiesto i cambi").toBeGreaterThan(0);
+    expect(chiamate[0]).toContain("base=EUR");
+    // e da lì in poi il foglio è in tre monete, con la data della BCE
+    expect(p.nodo.querySelector("[data-stato-cambi]").textContent).toContain("BCE");
+    expect(p.nodo.querySelector("[data-stato-cambi]").textContent).toContain("02/12/2026");
+    expect(p.nodo.querySelector('[data-altre-monete="Arizona"]')).toBeTruthy();
+  });
+
+  it("se i cambi non arrivano non si ferma, e lo dice", async () => {
+    // un cambio vecchio dichiarato è molto meglio di un cambio nuovo
+    // inventato — e di un listino che non esce
+    const p = await pagina();
+    await attendi(150);
+    expect(p.testo()).toContain("solo in euro");
+    expect(p.tasto("Genera il PDF").disabled).toBe(false);
   });
 
   it("i reparti si leggono nelle tre lingue", async () => {

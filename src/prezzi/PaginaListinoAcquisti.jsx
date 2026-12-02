@@ -32,6 +32,7 @@ import {
   CHIAVE_CAMBI_ACQUISTI, CAMBI_VUOTI, cambiValidi,
 } from "./listinoAcquistiLingue.js";
 import { creaListinoAcquistiPdf, caricaFontCinese, FONT_CINESE_SECCHIO, FONT_CINESE_FILE, sembraUnFont } from "./listinoAcquistiPdf.js";
+import { leggiCambiDelGiorno, cambiDiversi, frasesuiCambi, scriviCambio, FONTE_MANO } from "./cambi.js";
 import { scaricaPdf } from "../file/pdf.js";
 import { supabase } from "../supabase.js";
 
@@ -53,6 +54,8 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
   const [spedizionePct, setSpedizionePct] = useState(SPEDIZIONE_PCT_DEFAULT);
   const [cambi, setCambi] = useState(CAMBI_VUOTI);
   const [bozzaCambi, setBozzaCambi] = useState(null);
+  const [cambiInCorso, setCambiInCorso] = useState(false);
+  const [cambiNonLetti, setCambiNonLetti] = useState(false);
   // il font cinese: `null` = non ancora cercato, `false` = non c'e'
   const [fontCinese, setFontCinese] = useState(null);
   const [caricandoFont, setCaricandoFont] = useState(false);
@@ -76,7 +79,15 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
     leggiEscluseAcquisti(CHIAVE_SENZA_SPEDIZIONE_ACQUISTI).then((v) => { if (vivo) setSenzaSpedizione(v.map(String)); });
     leggiImpostazione(CHIAVE_SPEDIZIONE_PCT_ACQUISTI, SPEDIZIONE_PCT_DEFAULT)
       .then((v) => { if (vivo && Number(v) > 0) setSpedizionePct(Number(v)); });
-    leggiImpostazione(CHIAVE_CAMBI_ACQUISTI, CAMBI_VUOTI).then((v) => { if (vivo) setCambi(cambiValidi(v)); });
+    // PRIMA quelli salvati, perche' la pagina deve mostrare subito
+    // qualcosa; POI quelli di oggi, che arrivano un attimo dopo e li
+    // sostituiscono se sono cambiati davvero.
+    leggiImpostazione(CHIAVE_CAMBI_ACQUISTI, CAMBI_VUOTI).then((v) => {
+      if (!vivo) return;
+      const salvati = cambiValidi(v);
+      setCambi(salvati);
+      aggiornaCambi(salvati, { silenzioso: true });
+    });
     // IL FONT SI CERCA SUBITO, perche' la pagina deve poter dire PRIMA di
     // generare se il cinese uscira' o no: scoprirlo aprendo il PDF
     // vorrebbe dire mandarlo a un fornitore e accorgersene dopo.
@@ -112,18 +123,52 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
     try { await salvaImpostazione(CHIAVE_SPEDIZIONE_PCT_ACQUISTI, n); }
     catch (e) { setErrore(`Non sono riuscito a salvare la percentuale: ${e?.message || e}`); }
   }
-  // I CAMBI SI SALVANO CON LA LORO DATA, e la data la scrive il
-  // salvataggio e non chi batte: un cambio con una data messa a mano
-  // puo' dire «oggi» su un numero di tre mesi fa, ed e' l'unica cosa che
-  // difende da un prezzo convertito col cambio sbagliato.
+  // I CAMBI SI PRENDONO DA SOLI, OGNI GIORNO (02/12/2026, chiesto dal
+  // titolare: «i cambi rilevi ogni giorno quelli aggiornati»).
+  //
+  // Dalla BCE, via `api.frankfurter.dev`: la chiede il browser, quindi
+  // non serve nessuna edge function da pubblicare. Si legge all'apertura
+  // della pagina e col tasto; si SCRIVE solo se e' cambiato qualcosa,
+  // perche' salvare lo stesso numero a ogni apertura farebbe sembrare
+  // «aggiornato oggi» un cambio fermo da venerdi'.
+  //
+  // UN CAMBIO SCRITTO A MANO NON SI SOVRASCRIVE DA SOLO: e' una
+  // decisione (un cambio contrattuale, per dire), e una decisione non si
+  // disfa in silenzio. Il tasto, che e' un gesto esplicito, la disfa.
+  async function aggiornaCambi(partenza, { silenzioso = false, forzando = false } = {}) {
+    const base = partenza || cambi;
+    if (silenzioso && base?.fonte === FONTE_MANO) return;
+    setCambiInCorso(true);
+    const nuovi = await leggiCambiDelGiorno();
+    setCambiInCorso(false);
+    if (!nuovi) {
+      setCambiNonLetti(true);
+      if (!silenzioso) setErrore("Non sono riuscito a leggere i cambi di oggi: restano quelli di prima.");
+      return;
+    }
+    setCambiNonLetti(false);
+    if (!forzando && !cambiDiversi(base, nuovi) && base?.fonte) { setCambi(cambiValidi(base)); return; }
+    setCambi(cambiValidi(nuovi)); setBozzaCambi(null);
+    try { await salvaImpostazione(CHIAVE_CAMBI_ACQUISTI, nuovi); }
+    catch (e) { setErrore(`Cambi letti ma non salvati: ${e?.message || e}`); }
+  }
+
+  // IL CAMBIO SCRITTO A MANO resta per chi ha un cambio suo — un accordo
+  // col fornitore, non il mercato. Si marca `a mano` apposta, cosi'
+  // l'aggiornamento automatico lo lascia stare e la pagina puo' dire che
+  // non e' quello della BCE.
   async function salvaCambi(usd, cny) {
     const n = (x) => {
       const v = Number(String(x ?? "").replace(",", "."));
       return Number.isFinite(v) && v > 0 ? v : null;
     };
-    const nuovo = { usd: n(usd), cny: n(cny), data: new Date().toLocaleDateString("it-IT", { timeZone: "Europe/Rome" }) };
-    if (!nuovo.usd && !nuovo.cny) nuovo.data = null;
-    setCambi(nuovo); setBozzaCambi(null); setErrore(""); setEsito("");
+    const nuovo = {
+      usd: n(usd), cny: n(cny), fonte: FONTE_MANO,
+      data: new Date().toLocaleDateString("it-IT", { timeZone: "Europe/Rome" }),
+      letto_il: new Date().toISOString(),
+    };
+    if (!nuovo.usd && !nuovo.cny) { nuovo.data = null; nuovo.fonte = null; }
+    setCambi(cambiValidi(nuovo)); setBozzaCambi(null); setErrore(""); setEsito("");
     try { await salvaImpostazione(CHIAVE_CAMBI_ACQUISTI, nuovo); }
     catch (e) { setErrore(`Non sono riuscito a salvare i cambi: ${e?.message || e}`); }
   }
@@ -272,23 +317,39 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
             <div style={{ flex: "1 1 150px" }}>
               <div style={{ ...fontBody, fontSize: 11.5, color: MUTED, marginBottom: 3 }}>1 euro quanti dollari (USD)</div>
               <input data-cambio-usd style={inputStyle} inputMode="decimal"
-                value={bozzaCambi ? bozzaCambi.usd : (cambi.usd ?? "")}
-                onChange={(e) => setBozzaCambi({ usd: e.target.value, cny: bozzaCambi ? bozzaCambi.cny : (cambi.cny ?? "") })}
+                value={bozzaCambi ? bozzaCambi.usd : (cambi.usd ? scriviCambio(cambi.usd) : "")}
+                onChange={(e) => setBozzaCambi({ usd: e.target.value, cny: bozzaCambi ? bozzaCambi.cny : (cambi.cny ? scriviCambio(cambi.cny) : "") })}
                 placeholder="es. 1,08" />
             </div>
             <div style={{ flex: "1 1 150px" }}>
               <div style={{ ...fontBody, fontSize: 11.5, color: MUTED, marginBottom: 3 }}>1 euro quanti yuan (CNY)</div>
               <input data-cambio-cny style={inputStyle} inputMode="decimal"
-                value={bozzaCambi ? bozzaCambi.cny : (cambi.cny ?? "")}
-                onChange={(e) => setBozzaCambi({ cny: e.target.value, usd: bozzaCambi ? bozzaCambi.usd : (cambi.usd ?? "") })}
+                value={bozzaCambi ? bozzaCambi.cny : (cambi.cny ? scriviCambio(cambi.cny) : "")}
+                onChange={(e) => setBozzaCambi({ cny: e.target.value, usd: bozzaCambi ? bozzaCambi.usd : (cambi.usd ? scriviCambio(cambi.usd) : "") })}
                 placeholder="es. 7,85" />
             </div>
             <Button variant="ghost" disabled={!bozzaCambi}
-              onClick={() => salvaCambi(bozzaCambi.usd, bozzaCambi.cny)}>Salva i cambi</Button>
-            <div style={{ flex: "1 1 220px", ...fontBody, fontSize: 11.5, color: monete.length > 1 ? MUTED : ROSSO, lineHeight: 1.5 }}>
+              onClick={() => salvaCambi(bozzaCambi.usd, bozzaCambi.cny)}>Usa questi cambi</Button>
+            <Button variant="ghost" disabled={cambiInCorso}
+              onClick={() => aggiornaCambi(cambi, { forzando: true })}>
+              {cambiInCorso ? "Leggo…" : "Aggiorna dalla BCE"}
+            </Button>
+            <div data-stato-cambi style={{ flex: "1 1 240px", ...fontBody, fontSize: 11.5, color: monete.length > 1 ? MUTED : ROSSO, lineHeight: 1.5 }}>
               {monete.length > 1
-                ? <>Il foglio esce in {monete.map((m) => m.codice).join(", ")}{cambi.data ? <> · cambio scritto il <b>{cambi.data}</b>, e la data finisce sul PDF</> : null}.</>
-                : <>Senza cambi il foglio esce <b>solo in euro</b>. Scrivili qui: un cambio non me lo invento io, è un prezzo che va a un fornitore.</>}
+                ? <>
+                    Il foglio esce in {monete.map((m) => m.codice).join(", ")} · <b>{frasesuiCambi(cambi)}</b>, e la data finisce sul PDF.
+                    {cambi.fonte === FONTE_MANO && (
+                      <div style={{ color: "#8A6D1D", marginTop: 2 }}>
+                        Stai usando un cambio tuo: l’aggiornamento automatico non te lo tocca. Premi «Aggiorna dalla BCE» per tornare a quello di mercato.
+                      </div>
+                    )}
+                    {cambiNonLetti && (
+                      <div data-cambi-non-letti style={{ color: ROSSO, marginTop: 2 }}>
+                        Oggi non sono riuscito a leggere i cambi: valgono questi, e la loro data è scritta sul PDF.
+                      </div>
+                    )}
+                  </>
+                : <>Il foglio esce <b>solo in euro</b>: i cambi si leggono da soli dalla BCE a ogni apertura, e adesso non ci sono {cambiInCorso ? "ancora" : "arrivati"}. Puoi anche scriverli qui.</>}
             </div>
           </div>
 

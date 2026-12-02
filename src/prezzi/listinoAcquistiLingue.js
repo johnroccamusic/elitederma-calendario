@@ -86,7 +86,14 @@ export function cambiValidi(cambi) {
   return {
     usd: Number(c.usd) > 0 ? Number(c.usd) : null,
     cny: Number(c.cny) > 0 ? Number(c.cny) : null,
+    // la data E' quella del cambio, non quella di oggi: la BCE pubblica
+    // nei giorni lavorativi, e di domenica il piu' recente e' di venerdi'
     data: c.data || null,
+    // da dove viene: «BCE» o «a mano». Senza, un cambio scritto da una
+    // persona e uno preso da solo sarebbero indistinguibili, e
+    // l'aggiornamento automatico cancellerebbe una decisione.
+    fonte: c.fonte || null,
+    letto_il: c.letto_il || null,
   };
 }
 
