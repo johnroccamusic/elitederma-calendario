@@ -17,14 +17,14 @@ import { describe, it, expect } from "vitest";
 import React from "react";
 import PaginaListinoAcquisti from "../src/prezzi/PaginaListinoAcquisti.jsx";
 import {
-  repartiDelListinoAcquisti, righeDelPdfAcquisti, totaleACosto, haCosto, repartoDi, prezzoDaStampare,
+  repartiDelListinoAcquisti, righeDelPdfAcquisti, totaleACosto, haCosto, repartoDi, prezzoDaStampare, testoCineseDelFoglio,
   CHIAVE_REPARTI_ESCLUSI_ACQUISTI, CHIAVE_PRODOTTI_ESCLUSI_ACQUISTI,
   CHIAVE_SENZA_SPEDIZIONE_ACQUISTI, SPEDIZIONE_PCT_DEFAULT,
 } from "../src/prezzi/listinoAcquisti.js";
 import {
   PAROLE, REPARTI, LINGUE, repartoTradotto, conteggioReparto, moneteDisponibili, importo, conSimbolo, cambiValidi,
 } from "../src/prezzi/listinoAcquistiLingue.js";
-import { creaListinoAcquistiPdf, LATO_FOTO, sembraUnFont } from "../src/prezzi/listinoAcquistiPdf.js";
+import { creaListinoAcquistiPdf, LATO_FOTO, sembraUnFont, cineseSenzaGlifo } from "../src/prezzi/listinoAcquistiPdf.js";
 import {
   leggiCambiDelGiorno, cambiDiversi, dataItaliana, scriviCambio, frasesuiCambi,
   INDIRIZZO_CAMBI, FONTE_BCE, FONTE_MANO,
@@ -759,6 +759,63 @@ describe("il PDF esce davvero", () => {
     const sorgente = fs.readFileSync(path.join(process.cwd(), "src", "prezzi", "listinoAcquistiPdf.js"), "utf8");
     expect(sorgente).toContain("t.en && t.en !== t.it");
     expect(sorgente).toMatch(/cinese && t\.zh && t\.zh !== t\.it/);
+  });
+
+  // UN FONTKIT FINTO che sa disegnare solo i caratteri che gli si dice.
+  // Serve perché un CJK vero pesa dodici megabyte e nel banco non ci può
+  // stare: la verifica col font vero è a mano (vedi CLAUDE.md), qui si
+  // prova la DECISIONE, che è la parte che può tornare sbagliata.
+  const fontkitChesa = (sa) => ({
+    create: () => ({ hasGlyphForCodePoint: (cp) => sa.includes(String.fromCodePoint(cp)) }),
+  });
+  const FINTO = new Uint8Array([0x00, 0x01, 0x00, 0x00, 1, 2, 3, 4]);  // firma TrueType
+
+  it("i caratteri che il font non sa disegnare si CONTANO", () => {
+    const fk = fontkitChesa("产品");
+    // le lettere latine non si guardano: le disegnano le Helvetica
+    expect(cineseSenzaGlifo(fk, FINTO, "Ultra Clear 产品")).toEqual([]);
+    expect(cineseSenzaGlifo(fk, FINTO, "产品 · 采购价")).toEqual(["采", "购", "价"]);
+    // senza fontkit, senza byte o senza testo non si inventa niente
+    expect(cineseSenzaGlifo(null, FINTO, "产品")).toEqual([]);
+    expect(cineseSenzaGlifo(fk, null, "产品")).toEqual([]);
+    expect(cineseSenzaGlifo({ create: () => { throw new Error("rotto"); } }, FINTO, "产品")).toEqual([]);
+  });
+
+  it("un font della lingua sbagliata NON disegna il cinese, e lo dice", async () => {
+    // IL CASO VERO del 02/12/2026: caricato un Noto Sans TC (cinese
+    // tradizionale) al posto di un SC, `embedFont` riusciva e il foglio
+    // usciva con settanta buchi dentro le parole dicendo `cinese: true`.
+    // Un buco nella CORNICE — intestazioni, reparti, piede — vuol dire
+    // font di un'altra lingua: lì il cinese non si disegna affatto,
+    // perché mezzo foglio di parole bucate è peggio di un foglio in due
+    // lingue dichiarato.
+    database();
+    const pdfLib = await import("pdf-lib");
+    const r = await creaListinoAcquistiPdf(LISTINO, {
+      ...opzioni, fontCinese: FINTO,
+      getPdfLib: async () => ({ ...pdfLib, fontkit: fontkitChesa("品") }),
+    });
+    expect(r.fontDellaLinguaSbagliata).toBe(true);
+    expect(r.cinese).toBe(false);
+    expect(r.cineseMancanti.length).toBeGreaterThan(0);
+    expect(String.fromCharCode(...r.bytes.slice(0, 5))).toBe("%PDF-");
+  });
+
+  it("e un font che copre la cornice non si butta per un nome", async () => {
+    // un carattere raro in UN nome di prodotto non deve portarsi via il
+    // cinese delle altre centonovantacinque righe: si disegna e si dice
+    database();
+    const righe = [...LISTINO, { id: "zz", nome: "Raro", nome_zh: "稀有字", costo_acquisto: 1, blocco: "AGHI", blocco_ordine: 4 }];
+    // la cornice si ricava da QUELLE righe: aggiungere un reparto
+    // aggiunge il suo nome, e un font che copre la cornice di prima non
+    // copre per forza quella di adesso
+    const { cornice } = testoCineseDelFoglio(righeDelPdfAcquisti(righe));
+    const pdfLib = await import("pdf-lib");
+    const r = await creaListinoAcquistiPdf(righe, {
+      ...opzioni, fontCinese: FINTO, getPdfLib: async () => ({ ...pdfLib, fontkit: fontkitChesa(cornice) }),
+    });
+    expect(r.fontDellaLinguaSbagliata).toBe(false);
+    expect(r.cineseMancanti).toContain("稀");
   });
 
   it("un logo illeggibile non ferma il foglio", async () => {

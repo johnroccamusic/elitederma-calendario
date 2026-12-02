@@ -1792,6 +1792,52 @@ importa da sé, e **solo quando un font c'è davvero**: a chi stampa in due
 lingue quel pacchetto non si scarica. Nell'app la prop c'era e c'è: il
 guasto era in agguato, non in produzione.
 
+**E IL FONT CARICATO IN PRODUZIONE È QUELLO SBAGLIATO** (02/12/2026
+sera). Nel secchio `font-pdf` c'era già un `font-cinese.ttf` da 11,3 MB,
+caricato alle 16:58 dal titolare. Letto il suo nome interno:
+**«Noto Sans TC Thin»** — cinese **TRADIZIONALE**, e di peso **Thin**.
+`embedFont` riusciva, il risultato diceva `cinese: true`, e il PDF usciva
+**con dei buchi dentro le parole**: `产品` stampato ` 品`, `采购价` →
+`采 价`, `非目录物料` → `非目 物料`, `内部文件` → ` 部文件`. Un carattere
+che il font non ha non alza nessun errore — pdf-lib disegna il glifo
+`.notdef`, che è vuoto.
+
+Misurato sul testo vero del listino, **325 caratteri cinesi distinti**:
+
+| | senza glifo |
+|---|---|
+| **Noto Sans TC Thin** (quello caricato) | **70** — di cui **14 nella cornice** (`购 产 费 单 计 内 汇 纹 绣 针 飘 烫 饰 录`) e 56 nei nomi |
+| **Noto Sans SC** | **0** |
+
+Più di un carattere su cinque, e `烫` manca — cioè il nome del reparto
+**LAMINAZIONE** si sarebbe stampato bucato su ogni pagina che lo
+contiene. Serve un **Noto Sans SC**, Regular: è quello dei fornitori
+della Cina continentale, e il Thin a 8-9 punti su carta è comunque un
+filo di capello.
+
+**LA COPERTURA ADESSO SI CHIEDE, invece di essere data per buona.**
+`cineseSenzaGlifo(fontkit, bytes, testo)` domanda a fontkit carattere
+per carattere, e il testo da coprire lo dice `testoCineseDelFoglio` —
+**una funzione sola**, letta dal PDF e dalla pagina: due idee di «cosa ci
+sarà scritto» vorrebbero dire un pannello che dice «a posto» e un foglio
+coi buchi.
+
+**I due pezzi valgono in modo diverso, ed è la decisione di fondo.** La
+**cornice** — intestazioni, nomi dei reparti, piede — è nostra, fissa e
+piccola: un buco lì vuol dire che il font è della **lingua sbagliata**, e
+allora il cinese **non si disegna affatto** (`cinese: false`,
+`fontDellaLinguaSbagliata: true`), perché mezzo foglio di parole bucate è
+peggio di un foglio in due lingue dichiarato. Un buco in **un nome di
+prodotto** no: è un carattere raro in una riga, e non deve portarsi via
+il cinese delle altre centonovantacinque — si disegna e si dice quali.
+
+**E il pannello lo dice PRIMA di generare**, nominando i caratteri e la
+causa probabile («un TC al posto di un SC»): scoprirlo aprendo il PDF
+vuol dire scoprirlo dopo averlo mandato a un fornitore. **E il font si
+può sostituire**, cosa che prima non si poteva: il tasto compariva solo
+quando il font *mancava*, quindi con un font sbagliato in archivio da
+quella pagina non c'era modo di cambiarlo.
+
 **DUE DIFETTI TROVATI LEGGENDO IL FOGLIO, non da una prova** — ed è la
 stessa famiglia dell'«EUR» al posto di «€» del 18/11/2026: jsdom non
 impagina, il documento si apre.
@@ -1889,7 +1935,7 @@ Migrazioni `20261202180000` (il secchio del font), `20261202190000` (i
 nomi tradotti), `20261202200000` (la vista degli acquisti) e
 `20261202210000` (il controllo 26) — rollback dentro ognuna, nessun dato
 toccato tranne le traduzioni. Prove in
-`prove/listino-acquisti.test.jsx` (76): le regole e i loro bordi, la
+`prove/listino-acquisti.test.jsx` (79): le regole e i loro bordi, la
 pagina **montata e le due spunte premute davvero** (compreso il controllo
 che scrivano nella chiave giusta e non in quella dell'altro listino), e
 il **PDF generato per davvero** — con le esclusioni, con un logo
@@ -1897,7 +1943,9 @@ illeggibile e con un nome pieno di caratteri fuori WinAnsi, che è quello
 che fa fallire pdf-lib a metà strada senza che nessuna prova sulla
 struttura lo veda. Più le **tre guardie sul sorgente** del 02/12 sera —
 fontkit che non dipende da chi chiama, il conteggio nelle tre lingue, il
-reparto che non si ripete — **provate rosse** tutte e tre.
+reparto che non si ripete — e le tre della **copertura del font**, con un
+fontkit finto che sa disegnare solo quello che gli si dice (un CJK vero
+nel banco non ci può stare). **Provate rosse** tutte.
 
 ### Il codice di un rivenditore non ha uno sconto fisso: segue i suoi scaglioni (02/12/2026)
 

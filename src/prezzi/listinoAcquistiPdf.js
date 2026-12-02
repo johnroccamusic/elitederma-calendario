@@ -27,7 +27,7 @@ import {
 } from "./listinoPdf.js";
 import {
   repartiDelListinoAcquisti, righeDelPdfAcquisti, totaleACosto, repartoDi,
-  prezzoDaStampare, SPEDIZIONE_PCT_DEFAULT,
+  prezzoDaStampare, SPEDIZIONE_PCT_DEFAULT, testoCineseDelFoglio,
 } from "./listinoAcquisti.js";
 import { PAROLE, repartoTradotto, conteggioReparto, moneteDisponibili, importo, scriviImporto, cambiValidi } from "./listinoAcquistiLingue.js";
 import { scriviCambio, FONTE_BCE } from "./cambi.js";
@@ -81,6 +81,37 @@ export async function caricaFontCinese(supabase) {
 // 'true', 'ttcf' e OpenType/CFF ('OTTO'). Senza questo controllo una
 // pagina HTML scambiata per font fa esplodere `embedFont` a metà
 // documento, e il listino non esce affatto.
+/**
+ * I CARATTERI CINESI CHE QUEL FONT NON SA DISEGNARE.
+ *
+ * Trovato il 02/12/2026 leggendo il foglio vero: caricato per sbaglio un
+ * **Noto Sans TC** (cinese TRADIZIONALE, e di peso Thin) al posto di un
+ * **SC** (semplificato), `embedFont` riusciva, il risultato diceva
+ * `cinese: true`, e il PDF usciva con dei BUCHI dentro le parole —
+ * «非目录物料» stampato «非目 物料», «产品» stampato « 品». Misurato sul
+ * testo vero del listino: **70 caratteri su 325 senza glifo**, cioè più
+ * di uno su cinque, e nessuno lo diceva.
+ *
+ * Un carattere mancante non alza nessun errore: pdf-lib disegna il
+ * glifo .notdef, che è vuoto. Quindi la copertura si CHIEDE a fontkit
+ * prima, carattere per carattere — è l'unico modo di sapere se un foglio
+ * «trilingue» lo è davvero.
+ */
+export function cineseSenzaGlifo(fontkit, bytes, testo) {
+  if (!fontkit || !bytes || !testo) return [];
+  let f;
+  try { f = fontkit.create(bytes); } catch { return []; }
+  if (typeof f?.hasGlyphForCodePoint !== "function") return [];
+  const fuori = [];
+  // sopra U+2E7F comincia il CJK: sotto ci sono le lettere e la
+  // punteggiatura, che le Helvetica disegnano già
+  for (const ch of new Set(String(testo))) {
+    const cp = ch.codePointAt(0);
+    if (cp > 0x2e7f && !f.hasGlyphForCodePoint(cp)) fuori.push(ch);
+  }
+  return fuori;
+}
+
 export function sembraUnFont(bytes) {
   if (!bytes || bytes.length < 4) return false;
   const q = [bytes[0], bytes[1], bytes[2], bytes[3]];
@@ -152,11 +183,27 @@ export async function creaListinoAcquistiPdf(righe, {
   // dieci megabyte e un listino non si manda per email. Con `subset`
   // dentro il PDF finiscono solo i caratteri usati davvero.
   let cinese = null;
+  // LA CORNICE È NOSTRA, I NOMI SONO DATI, e per questo si guardano
+  // separati. La cornice — intestazioni, reparti, piede — è un elenco
+  // piccolo e fisso: un buco lì vuol dire che il font è della LINGUA
+  // SBAGLIATA (un tradizionale al posto di un semplificato), e allora il
+  // cinese non si disegna affatto, perché mezzo foglio di parole bucate
+  // è peggio di un foglio in due lingue dichiarato. Un buco in UN nome
+  // di prodotto no: è un carattere raro in una riga, e non deve portarsi
+  // via il cinese delle altre centonovantacinque.
+  let mancanti = [];
+  let fontDellaLinguaSbagliata = false;
   if (fontCineseDato && sembraUnFont(fontCineseDato) && fontkit) {
-    try {
-      pdf.registerFontkit(fontkit);
-      cinese = await pdf.embedFont(fontCineseDato, { subset: true });
-    } catch { cinese = null; }
+    const { cornice, nomi } = testoCineseDelFoglio(dentro);
+    const mancaCornice = cineseSenzaGlifo(fontkit, fontCineseDato, cornice);
+    mancanti = [...new Set([...mancaCornice, ...cineseSenzaGlifo(fontkit, fontCineseDato, nomi)])];
+    fontDellaLinguaSbagliata = mancaCornice.length > 0;
+    if (!fontDellaLinguaSbagliata) {
+      try {
+        pdf.registerFontkit(fontkit);
+        cinese = await pdf.embedFont(fontCineseDato, { subset: true });
+      } catch { cinese = null; }
+    }
   }
 
   const xFoto = MARGINE;
@@ -381,6 +428,12 @@ export async function creaListinoAcquistiPdf(righe, {
     // se il cinese è uscito davvero: la pagina lo dice invece di far
     // credere che il foglio sia in tre lingue
     cinese: !!cinese,
+    // e QUALI caratteri quel font non sa disegnare: `cinese: true` con
+    // dei buchi dentro le parole è il modo in cui questo foglio mente
+    // con sicurezza. `fontDellaLinguaSbagliata` vuol dire che il buco è
+    // nella cornice, cioè che il font è di un'altra lingua.
+    cineseMancanti: mancanti,
+    fontDellaLinguaSbagliata,
     fuori: (righe || []).length - quanti,
   };
 }

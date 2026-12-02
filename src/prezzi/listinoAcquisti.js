@@ -12,6 +12,7 @@
 // il database, non il browser. Un secondo conto qui direbbe un costo
 // diverso da quello che il listino rivenditori usa per i prezzi.
 import { BLOCCHI } from "./dati.js";
+import { PAROLE, repartoTradotto, conteggioReparto } from "./listinoAcquistiLingue.js";
 
 // DUE ESCLUSIONI, DUE CHIAVI, e sono separate dalle esclusioni dell'altro
 // listino: «fuori dal listino rivenditori» e «fuori dal listino acquisti»
@@ -132,4 +133,30 @@ export function righeDelPdfAcquisti(righe, { reparti = [], prodotti = [] } = {})
 export function totaleACosto(righe, opzioni) {
   const somma = (righe || []).reduce((s, r) => s + (prezzoDaStampare(r, opzioni) || 0), 0);
   return Math.round(somma * 100) / 100;
+}
+
+/**
+ * IL TESTO CINESE CHE QUEL FOGLIO DISEGNERA', in due pezzi.
+ *
+ * Serve a chiedere a fontkit se il font sa disegnarlo (vedi
+ * `cineseSenzaGlifo`), e sta qui — in un posto solo — perche' lo
+ * chiedono il PDF e la pagina: due idee di «cosa ci sara' scritto»
+ * vorrebbero dire un pannello che dice «tutto a posto» e un foglio con i
+ * buchi dentro le parole.
+ *
+ * I due pezzi si guardano separati perche' valgono in modo diverso: la
+ * CORNICE (intestazioni, nomi dei reparti, piede) e' nostra, fissa e
+ * piccola, e un buco li' vuol dire che il font e' della lingua
+ * sbagliata; i NOMI sono dati, e un carattere raro in una riga non deve
+ * portarsi via il cinese delle altre.
+ */
+export function testoCineseDelFoglio(righe) {
+  const dentro = righe || [];
+  const cornice = [
+    ...Object.values(PAROLE).map((v) => v.zh || ""),
+    ...repartiDelListinoAcquisti(dentro).map((r) => repartoTradotto(r.nome).zh || ""),
+    conteggioReparto(1).zh,
+  ].join("");
+  const nomi = dentro.map((p) => (p.nome_zh && p.nome_zh !== p.nome ? p.nome_zh : "")).join("");
+  return { cornice, nomi };
 }

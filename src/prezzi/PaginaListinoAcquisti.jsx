@@ -27,12 +27,13 @@ import {
   CHIAVE_REPARTI_ESCLUSI_ACQUISTI, CHIAVE_PRODOTTI_ESCLUSI_ACQUISTI,
   CHIAVE_SENZA_SPEDIZIONE_ACQUISTI, CHIAVE_SPEDIZIONE_PCT_ACQUISTI, SPEDIZIONE_PCT_DEFAULT,
   repartiDelListinoAcquisti, righeDelPdfAcquisti, totaleACosto, haCosto, repartoDi, prezzoDaStampare,
+  testoCineseDelFoglio,
 } from "./listinoAcquisti.js";
 import {
   PAROLE, repartoTradotto, moneteDisponibili, importo, conSimbolo,
   CHIAVE_CAMBI_ACQUISTI, CAMBI_VUOTI, cambiValidi,
 } from "./listinoAcquistiLingue.js";
-import { creaListinoAcquistiPdf, caricaFontCinese, FONT_CINESE_SECCHIO, FONT_CINESE_FILE, sembraUnFont } from "./listinoAcquistiPdf.js";
+import { creaListinoAcquistiPdf, caricaFontCinese, cineseSenzaGlifo, FONT_CINESE_SECCHIO, FONT_CINESE_FILE, sembraUnFont } from "./listinoAcquistiPdf.js";
 import { leggiCambiDelGiorno, cambiDiversi, frasesuiCambi, scriviCambio, FONTE_MANO } from "./cambi.js";
 import { scaricaPdf } from "../file/pdf.js";
 import { supabase } from "../supabase.js";
@@ -59,6 +60,13 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
   const [cambiNonLetti, setCambiNonLetti] = useState(false);
   // il font cinese: `null` = non ancora cercato, `false` = non c'e'
   const [fontCinese, setFontCinese] = useState(null);
+  // QUELLO CHE QUEL FONT NON SA DISEGNARE. Caricato per sbaglio un
+  // Noto Sans TC (tradizionale) al posto di un SC (semplificato),
+  // `embedFont` riesce e il PDF esce con dei BUCHI dentro le parole —
+  // «产品» stampato « 品» — e il pannello diceva «esce anche in cinese».
+  // Si guarda PRIMA di generare: scoprirlo aprendo il foglio vuol dire
+  // scoprirlo dopo averlo mandato a un fornitore.
+  const [copertura, setCopertura] = useState(null);
   const [caricandoFont, setCaricandoFont] = useState(false);
   const [cerca, setCerca] = useState("");
   const [generando, setGenerando] = useState(false);
@@ -210,7 +218,7 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
         .upload(FONT_CINESE_FILE, file, { upsert: true });
       if (e1) throw e1;
       setFontCinese(bytes);
-      setEsito("Font caricato: da adesso il PDF esce anche in cinese.");
+      setEsito("Font caricato. Qui sopra c'è scritto se sa disegnare tutto il cinese del foglio.");
     } catch (e) {
       setErrore(`Non sono riuscito a caricare il font: ${e?.message || e}`);
     }
@@ -227,6 +235,36 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
     () => righeDelPdfAcquisti(tutte, { reparti: repartiEsclusi, prodotti: prodottiEsclusi }),
     [tutte, repartiEsclusi, prodottiEsclusi],
   );
+  // LA COPERTURA DEL FONT, misurata sul testo che QUEL foglio disegnerà
+  // (`testoCineseDelFoglio`, la stessa funzione che usa il PDF: due idee
+  // di «cosa ci sarà scritto» vorrebbero dire un pannello che dice «a
+  // posto» e un foglio con i buchi). Si rifà quando cambiano le
+  // esclusioni, perché togliere un reparto toglie anche il suo nome.
+  useEffect(() => {
+    let vivo = true;
+    if (!fontCinese || !nelPdf.length) { setCopertura(null); return () => { vivo = false; }; }
+    (async () => {
+      let fontkit = null;
+      try { fontkit = (await import("@pdf-lib/fontkit")).default; } catch { fontkit = null; }
+      if (!vivo || !fontkit) return;
+      const { cornice, nomi } = testoCineseDelFoglio(nelPdf);
+      const mancaCornice = cineseSenzaGlifo(fontkit, fontCinese, cornice);
+      const mancaNomi = cineseSenzaGlifo(fontkit, fontCinese, nomi);
+      if (!vivo) return;
+      // quanti NOMI hanno un buco si conta dai caratteri già trovati, con
+      // del lavoro su stringhe: chiamare `cineseSenzaGlifo` riga per riga
+      // vorrebbe dire rileggere un font da undici megabyte trecento volte
+      const buchi = new Set(mancaNomi);
+      setCopertura({
+        linguaSbagliata: mancaCornice.length > 0,
+        mancanti: [...new Set([...mancaCornice, ...mancaNomi])],
+        quantiNomi: buchi.size === 0 ? 0 : nelPdf.filter((p) => p.nome_zh && p.nome_zh !== p.nome
+          && [...p.nome_zh].some((ch) => buchi.has(ch))).length,
+      });
+    })();
+    return () => { vivo = false; };
+  }, [fontCinese, nelPdf]);
+
   // le stesse opzioni che andranno al PDF: il prezzo lo decide
   // `prezzoDaStampare` in un posto solo, qui e di là
   const opzioniPrezzo = useMemo(
@@ -255,7 +293,14 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
       const oggi = new Date().toISOString().slice(0, 10);
       scaricaPdf(r.bytes, `listino-acquisti-${oggi}.pdf`);
       setEsito(`Fatto: ${r.prodotti} prodotti su ${r.pagine} pagine, ${r.reparti} reparti,`
-        + ` ${r.monete.join(" · ")}${r.cinese ? " · italiano, inglese e cinese" : " · italiano e inglese"}.`
+        + ` ${r.monete.join(" · ")}${r.cinese ? " · italiano, inglese e cinese" : " · italiano e inglese"}`
+        + (r.fontDellaLinguaSbagliata
+          ? " (il cinese no: il font caricato è di un'altra lingua e non sa disegnare"
+            + ` ${r.cineseMancanti.length} caratteri della cornice — sostituiscilo con un Noto Sans SC)`
+          : (!r.cinese && fontCinese ? " (il font non si è potuto innestare)" : ""))
+        + (r.cinese && r.cineseMancanti?.length
+          ? ` — attenzione: ${r.cineseMancanti.length} caratteri cinesi non sono nel font e sono usciti come un buco.`
+          : ".")
         + ` Totale ai prezzi del foglio € ${euroIt(r.totale)}.`);
     } catch (e) {
       setErrore(`Non sono riuscito a generare il PDF: ${e?.message || e}`);
@@ -392,9 +437,49 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
             style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${CREAM_BORDER}`,
               display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
             {fontCinese ? (
-              <span style={{ ...fontBody, fontSize: 12.5, color: "#2E7D32", fontWeight: 700 }}>
-                Font cinese caricato: il PDF esce in italiano, inglese e cinese.
-              </span>
+              <>
+                {/* UN FONT CARICATO NON VUOL DIRE UN FOGLIO TRILINGUE.
+                    02/12/2026: caricato un Noto Sans TC (tradizionale) al
+                    posto di un SC (semplificato), `embedFont` riusciva e
+                    qui si leggeva «esce anche in cinese» mentre nel PDF
+                    settanta caratteri su trecentoventicinque uscivano
+                    come buchi dentro le parole. */}
+                <span data-copertura={copertura ? (copertura.linguaSbagliata ? "lingua-sbagliata" : (copertura.mancanti.length ? "parziale" : "piena")) : "ancora"}
+                  style={{ flex: "1 1 320px", ...fontBody, fontSize: 12.5, lineHeight: 1.5,
+                    color: !copertura || !copertura.mancanti.length ? "#2E7D32" : (copertura.linguaSbagliata ? "#B3261E" : "#8A6D1D"),
+                    fontWeight: 700 }}>
+                  {!copertura ? "Font cinese caricato." : copertura.linguaSbagliata ? (
+                    <>
+                      <b>Questo font è della lingua sbagliata.</b> Non sa disegnare {copertura.mancanti.length} caratteri
+                      che su questo foglio ci sono per forza — {copertura.mancanti.slice(0, 10).join(" ")} — e sono nelle
+                      intestazioni, nei nomi dei reparti e nel piede. Succede caricando un <b>Noto Sans TC</b> (cinese
+                      <b> tradizionale</b>) al posto di un <b>SC</b> (<b>semplificato</b>), che è quello dei fornitori
+                      della Cina continentale. Il PDF quindi esce <b>in italiano e inglese</b>: meglio di un foglio con i
+                      buchi dentro le parole. Sostituisci il font qui accanto.
+                    </>
+                  ) : copertura.mancanti.length ? (
+                    <>
+                      Font cinese caricato, ma non sa disegnare {copertura.mancanti.length} caratteri
+                      ({copertura.mancanti.slice(0, 10).join(" ")}) che stanno in {copertura.quantiNomi} nomi
+                      di prodotto: lì il cinese esce con un buco. La cornice del foglio è a posto.
+                    </>
+                  ) : (
+                    <>Font cinese caricato: il PDF esce in italiano, inglese e cinese.</>
+                  )}
+                </span>
+                {/* SI PUO' SOSTITUIRE, e prima no: il tasto compariva solo
+                    quando il font mancava, quindi con un font sbagliato
+                    caricato non c'era modo di cambiarlo da qui. */}
+                <label style={{ display: "inline-block", background: copertura?.linguaSbagliata ? "#B3261E" : "#fff",
+                  color: copertura?.linguaSbagliata ? "#fff" : NAVY, border: `1px solid ${copertura?.linguaSbagliata ? "#B3261E" : NAVY}`,
+                  borderRadius: 10, padding: "8px 13px", cursor: caricandoFont ? "default" : "pointer",
+                  ...fontBody, fontWeight: 700, fontSize: 12.5, opacity: caricandoFont ? 0.6 : 1 }}>
+                  {caricandoFont ? "Carico…" : "Sostituisci il font"}
+                  <input type="file" accept=".ttf,.otf,font/ttf,font/otf" data-sostituisci-font disabled={caricandoFont}
+                    style={{ display: "none" }}
+                    onChange={(e) => { caricaIlFont(e.target.files?.[0]); e.target.value = ""; }} />
+                </label>
+              </>
             ) : (
               <>
                 <span style={{ flex: "1 1 320px", ...fontBody, fontSize: 12, color: "#8A6D1D", lineHeight: 1.5 }}>
