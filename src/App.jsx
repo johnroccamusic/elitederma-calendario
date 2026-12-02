@@ -117,6 +117,9 @@ import { statoSincronizzazione, ultimoGiroRiuscito, minutiDa, daQuanto, MINUTI_M
 import { BACKORDER_TESTO_PREDEFINITO, messaggioBackorder } from "../supabase/functions/_shared/bundle.js";
 import { passaDalListino, frazioneDelTetto, scontoListinoPct, effettoSulCatalogo, dannoDellaForzatura } from "../supabase/functions/_shared/sconto-listino.js";
 import { leggiListinoAdmin } from "./rivenditori/dati.js";
+// La regola delle fasce di riassortimento vive accanto alle altre
+// regole del programma rivenditori: il banco la legge, non la rifa'.
+import { fasciaDelCarrello, nominalePct, livelliAttivi } from "./rivenditori/regole.js";
 import { eArchiviata, inServizio, inArchivio, daScegliere, etichettaArchivio, campiArchiviazione, campiRipristino } from "./archivio-persone.js";
 
 // pdfjs-dist e pdf-lib (+fontkit) pesano insieme oltre 1MB minificato: se
@@ -45525,6 +45528,10 @@ function codiceSuTuttoIlCatalogo(c) {
 // sua provvigione — e chi scegli deve leggere quale dei due sta
 // prendendo, non dedurlo da una sigla.
 export const FAMIGLIE_CODICE_BANCO = [
+  // i rivenditori per primi, perche' sono il motivo per cui questa
+  // tendina esiste: un ordine al telefono si prende mentre il cliente
+  // aspetta, e il suo codice deve essere il primo che si incontra
+  { chiave: "rivenditore", titolo: "Codici dei rivenditori — a scaglioni" },
   { chiave: "tutti", titolo: "Codici per tutti" },
   { chiave: "aula", titolo: "Codici d'aula — di una classe" },
   { chiave: "referral", titolo: "Referral personali delle master" },
@@ -45536,6 +45543,10 @@ export const FAMIGLIE_CODICE_BANCO = [
 // d'aula dentro i referral — con lo sconto di una classe offerto sotto
 // il nome di un referral personale.
 export function famigliaCodiceBanco(c) {
+  // il livello viene prima di tutto: un codice di rivenditore non ha una
+  // percentuale fissa, e mescolarlo ai codici per tutti vorrebbe dire
+  // leggere il suo tetto come se fosse lo sconto
+  if (c?.rivenditore_livello) return "rivenditore";
   if (c?.serie_regole === "acquisto_master") return "acquisto";
   if (c?.corsi_date_id) return "aula";
   if (c?.master_id) return "referral";
@@ -46535,7 +46546,7 @@ function PannelloScontiEventi({ prodottiShop, coupon, corsi, corsiDate, ricarica
   );
 }
 
-function PaginaGeneraCoupon({ coupon, categorieProdotti, prodottiCategorie = [], prodottiShop, master, corsi, corsiDate, location, regoleReferralAutomatico, regoleReferralNeedling, venditeShop, puntiMasterImpostazioni, ruoloUtente, operatore = null, ricarica, onBack, titolo = "Genera Coupon" }) {
+export function PaginaGeneraCoupon({ coupon, categorieProdotti, prodottiCategorie = [], prodottiShop, master, corsi, corsiDate, location, regoleReferralAutomatico, regoleReferralNeedling, venditeShop, puntiMasterImpostazioni, ruoloUtente, operatore = null, ricarica, onBack, titolo = "Genera Coupon" }) {
   // i nomi delle cinque tessere si riscrivono col tasto destro, come
   // quelli della home: stessa tabella, pagina "generacoupon"
   const [nomeTessera, rinominaTessera] = useEtichetteTasti("generacoupon");
@@ -46575,6 +46586,13 @@ function PaginaGeneraCoupon({ coupon, categorieProdotti, prodottiCategorie = [],
   const [forzatoMotivo, setForzatoMotivo] = useState("");
   const [listinoRighe, setListinoRighe] = useState(null);
   const [parametriListino, setParametriListino] = useState(null);
+  // IL CODICE DI UN RIVENDITORE SEGUE I SUOI SCAGLIONI (02/12/2026).
+  // `rivenditoreLivello` e' il codice del livello, "" quando questo non
+  // e' il codice di un rivenditore: una stringa e non un booleano piu'
+  // una scelta, perche' due dichiarazioni della stessa cosa un giorno si
+  // contraddicono.
+  const [rivenditoreLivello, setRivenditoreLivello] = useState("");
+  const [livelliRivenditori, setLivelliRivenditori] = useState(null);
   const formRef = useRef(null);
 
   // il listino e i suoi parametri: qui si legge la view ADMIN, con costi
@@ -46589,6 +46607,9 @@ function PaginaGeneraCoupon({ coupon, categorieProdotti, prodottiCategorie = [],
       const per = {};
       (data || []).forEach((x) => { per[x.chiave] = Number(x.numero); });
       setParametriListino({ tetto: per.tetto_sconto_pct ?? 50, soglia: per.soglia_sconto_libero_pct, ricarico: per.ricarico_minimo_pct ?? 67 });
+    });
+    supabase.from("rivenditori_livelli").select("*").then(({ data, error }) => {
+      if (vivo) setLivelliRivenditori(error ? [] : (data || []));
     });
     return () => { vivo = false; };
   }, []);
@@ -46617,9 +46638,42 @@ function PaginaGeneraCoupon({ coupon, categorieProdotti, prodottiCategorie = [],
     return righe.filter((r) => !escludiProdottiSelId.has(r.id) && !fuoriCat.has(r.id));
   }, [listinoRighe, ambito, prodottiSelId, categorieSelId, escludiProdottiSelId, escludiCategorieSelId, prodottiCategorie, categorieProdotti]);
 
+  // IL LIVELLO SCELTO, e la percentuale che ne discende. Il valore di un
+  // codice di rivenditore non si batte a mano: e' `frazione x tetto` del
+  // suo livello, e tutte e due si cambiano dalla pagina dei listini.
+  // Battuto a mano sarebbe una terza dichiarazione della stessa cosa.
+  const livelloScelto = rivenditoreLivello
+    ? (livelliRivenditori || []).find((l) => l.codice === rivenditoreLivello) || null
+    : null;
+  const nominaleDelLivello = livelloScelto && parametriListino
+    ? nominalePct(livelloScelto, parametriListino.tetto)
+    : null;
+  // SCEGLIENDO IL LIVELLO, IL VALORE LO SCRIVE LUI. E' la percentuale
+  // massima del livello, quella che la tabella del regolamento chiama
+  // «massima»: lasciarla battere a mano vorrebbe dire un codice
+  // Professional che dichiara il 25% e una tabella che ne promette 30.
+  // E un codice di rivenditore non si forza (lo vieta anche il
+  // database): forzare vuol dire scontare piatto, e questo codice esiste
+  // per seguire gli scaglioni.
+  useEffect(() => {
+    if (!rivenditoreLivello) return;
+    setTipoSconto("percent");
+    // «netto» perche' e' la lingua del listino: il cedibile si misura
+    // sul netto, e la tabella si intitola «Ordine netto». Mai «margine»,
+    // che e' un'altra strada del conto.
+    setBaseSconto("netto");
+    setForzato(false);
+    if (nominaleDelLivello != null) setValore(String(nominaleDelLivello));
+  }, [rivenditoreLivello, nominaleDelLivello]);
+
   const valoreNumForm = parseNum(valore);
+  // IL CODICE DI UN RIVENDITORE PASSA SEMPRE DAL LISTINO, anche quando
+  // il suo massimo sta sotto la soglia dello sconto libero (Partner fa
+  // 10%, e la soglia e' 10): la soglia esiste per le promozioni, non per
+  // un listino. Senza questa riga un codice Partner nascerebbe con la
+  // percentuale piatta scritta su WooCommerce.
   const seguirebbeIlListino = tipoSconto === "percent" && parametriListino != null
-    && passaDalListino({ valore: valoreNumForm, soglia: parametriListino.soglia, forzato: false });
+    && (!!rivenditoreLivello || passaDalListino({ valore: valoreNumForm, soglia: parametriListino.soglia, forzato: false }));
   const effettoListino = useMemo(() => (
     seguirebbeIlListino
       ? effettoSulCatalogo(righeCoperteDalCoupon, { valore: valoreNumForm, tetto: parametriListino.tetto })
@@ -46644,6 +46698,7 @@ function PaginaGeneraCoupon({ coupon, categorieProdotti, prodottiCategorie = [],
     setUtilizziMax(""); setUtilizziMaxPerUtente(""); setSpesaMinima("");
     setNonCumulabile(false); setLimitaAEmail("");
     setForzato(false); setForzatoMotivo("");
+    setRivenditoreLivello("");
   }
 
   // clic sul codice di un coupon (solo bozza/programmato, mai un coupon
@@ -46671,6 +46726,7 @@ function PaginaGeneraCoupon({ coupon, categorieProdotti, prodottiCategorie = [],
     setLimitaAEmail((c.limita_a_email || []).join(", "));
     setForzato(!!c.forzato);
     setForzatoMotivo(c.forzato_motivo || "");
+    setRivenditoreLivello(c.rivenditore_livello || "");
     setMsg("");
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -46691,6 +46747,14 @@ function PaginaGeneraCoupon({ coupon, categorieProdotti, prodottiCategorie = [],
     // (`coupon_forzatura_col_motivo`). Qui si dice prima, con la frase
     // giusta: un rifiuto del database su una scheda piena si legge come
     // un guasto.
+    // UN LIVELLO SCELTO E NON LEGGIBILE non si salva: il codice
+    // nascerebbe con un livello che nessuna fascia riconosce, e al banco
+    // sconterebbe ZERO dicendo «codice valido».
+    if (rivenditoreLivello && (!livelloScelto || nominaleDelLivello == null)) {
+      setMsgTipo("errore");
+      setMsg("Il livello del rivenditore non risulta fra quelli attivi: riapri la pagina dei Listini rivenditori e riprova.");
+      return;
+    }
     if (forzato && !forzatoMotivo.trim()) {
       setMsgTipo("errore");
       setMsg("Per forzare lo sconto contro il listino serve il motivo: fra sei mesi, davanti a un prodotto venduto sotto costo, deve essere scritto perché.");
@@ -46739,14 +46803,28 @@ function PaginaGeneraCoupon({ coupon, categorieProdotti, prodottiCategorie = [],
       escludi_prodotti_ids: idsWooDaLocali(escludiProdottiSelId, prodottiShop, "woo_product_id"),
       utilizzi_max: utilizziMax.trim() ? Number(utilizziMax) : null,
       utilizzi_max_per_utente: utilizziMaxPerUtente.trim() ? Number(utilizziMaxPerUtente) : null,
-      spesa_minima: spesaMinima.trim() ? parseNum(spesaMinima) : null,
       non_cumulabile: nonCumulabile,
       limita_a_email: limitaAEmail.trim() ? limitaAEmail.split(",").map((s) => s.trim()).filter(Boolean) : null,
       stato,
-      forzato,
-      forzato_motivo: forzato ? forzatoMotivo.trim() : null,
-      forzato_da: forzato ? (operatore || null) : null,
-      forzato_il: forzato ? new Date().toISOString() : null,
+      // IL LIVELLO, quando questo e' il codice di un rivenditore. Da qui
+      // in poi la percentuale la decide la fascia dell'ordine: `valore`
+      // resta il tetto.
+      rivenditore_livello: rivenditoreLivello || null,
+      // SPESA MINIMA = IL MINIMO DEL SUO LIVELLO, su un codice di
+      // rivenditore, ed e' per il SITO. WooCommerce porta una
+      // percentuale sola e non sa fare le fasce: senza il minimo, un
+      // ordine da 120 € prenderebbe di la' il massimo del livello
+      // invece dello scaglione che gli spetta. Col minimo il sito
+      // rifiuta il codice sotto quella cifra — piu' severo della
+      // tabella, mai piu' generoso. Al banco le fasce basse continuano
+      // a valere, perche' li' il conto lo fa l'app.
+      spesa_minima: rivenditoreLivello
+        ? Number(livelloScelto.riassortimento_minimo_eur)
+        : (spesaMinima.trim() ? parseNum(spesaMinima) : null),
+      forzato: rivenditoreLivello ? false : forzato,
+      forzato_motivo: forzato && !rivenditoreLivello ? forzatoMotivo.trim() : null,
+      forzato_da: forzato && !rivenditoreLivello ? (operatore || null) : null,
+      forzato_il: forzato && !rivenditoreLivello ? new Date().toISOString() : null,
     };
     const { error } = couponInModifica
       ? await supabase.from("coupon").update(payload).eq("id", couponInModifica)
@@ -47087,6 +47165,80 @@ function PaginaGeneraCoupon({ coupon, categorieProdotti, prodottiCategorie = [],
             <div style={{ flex: "1 1 200px" }}><Field label="Codice"><input style={{ ...inputStyle, textTransform: "uppercase" }} value={codice} onChange={(e) => setCodice(e.target.value)} placeholder="ES. BENVENUTO10" /></Field></div>
             <div style={{ flex: "2 1 260px" }}><Field label="Descrizione"><input style={inputStyle} value={descrizione} onChange={(e) => setDescrizione(e.target.value)} /></Field></div>
           </div>
+          {/* E' DI UN RIVENDITORE? (02/12/2026)
+              Il titolare: «quando vado a creare un codice devo dire se e'
+              di un rivenditore che segue i suoi scaglioni». Sta QUI, sopra
+              il tipo e il valore, perche' comanda su tutti e due: scelto
+              il livello, il valore non si batte piu' a mano. */}
+          <div data-rivenditore-scaglioni style={{
+            background: rivenditoreLivello ? "#EEF3FB" : BG_CHIARO,
+            border: `1px solid ${rivenditoreLivello ? NAVY : CREAM_BORDER}`,
+            borderRadius: 12, padding: "10px 12px", marginBottom: 12,
+          }}>
+            <label style={{ display: "flex", alignItems: "flex-start", gap: 8, cursor: "pointer" }}>
+              <input
+                type="checkbox" data-e-rivenditore
+                checked={!!rivenditoreLivello}
+                onChange={(e) => setRivenditoreLivello(e.target.checked ? (livelliAttivi(livelliRivenditori)[0]?.codice || "") : "")}
+                style={{ width: 15, height: 15, marginTop: 2, flexShrink: 0 }}
+              />
+              <span style={{ minWidth: 0 }}>
+                <span style={{ ...fontBody, fontSize: 13, fontWeight: 700, color: NAVY }}>
+                  È il codice di un rivenditore: segue i suoi scaglioni
+                </span>
+                <span style={{ display: "block", ...fontBody, fontSize: 11.5, color: MUTED, marginTop: 2, lineHeight: 1.5 }}>
+                  Un rivenditore non ha uno sconto fisso: la percentuale la decide il valore dell’ordine
+                  secondo la tabella dei riassortimenti, senza mai superare il suo livello.
+                </span>
+              </span>
+            </label>
+            {rivenditoreLivello && (
+              <div style={{ marginTop: 10 }}>
+                <Field label="Livello del rivenditore">
+                  <select data-livello-rivenditore style={inputStyle} value={rivenditoreLivello} onChange={(e) => setRivenditoreLivello(e.target.value)}>
+                    {livelliAttivi(livelliRivenditori).map((l) => (
+                      <option key={l.codice} value={l.codice}>
+                        {l.nome}{parametriListino ? ` — massimo ${fmtPctErp2(nominalePct(l, parametriListino.tetto))}, da € ${String(Number(l.riassortimento_minimo_eur)).replace(".", ",")} di ordine` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                {/* GLI SCAGLIONI DI QUESTO LIVELLO, scritti prima di
+                    salvare: sono quello che il codice fara' davvero, e
+                    sono il motivo per cui il valore qui sotto non e' lo
+                    sconto ma il tetto. Si ricavano dai minimi dei
+                    livelli, non da una tabella scritta a mano. */}
+                {livelloScelto && parametriListino && (
+                  <div style={{ ...fontBody, fontSize: 12, color: MUTED, lineHeight: 1.6 }}>
+                    <b style={{ color: NAVY }}>Cosa sconterà questo codice, secondo l’ordine netto:</b>
+                    {livelliAttivi(livelliRivenditori)
+                      .filter((l) => Number(l.ordine) <= Number(livelloScelto.ordine))
+                      .reverse()
+                      .map((l, i, tutti) => {
+                        const sopra = tutti[i - 1];
+                        return (
+                          <div key={l.codice} data-scaglione={l.codice}>
+                            {sopra
+                              ? `da € ${String(Number(l.riassortimento_minimo_eur)).replace(".", ",")} a € ${String(round2(Number(sopra.riassortimento_minimo_eur) - 0.01)).replace(".", ",")}`
+                              : `da € ${String(Number(l.riassortimento_minimo_eur)).replace(".", ",")} in su`}
+                            {" → "}<b>{fmtPctErp2(nominalePct(l, parametriListino.tetto))}</b>
+                            {l.codice === livelloScelto.codice ? " (la sua fascia piena)" : ""}
+                          </div>
+                        );
+                      })}
+                    <div style={{ color: "#C0392B" }}>
+                      sotto € {String(Number(livelliAttivi(livelliRivenditori)[0]?.riassortimento_minimo_eur || 0)).replace(".", ",")} → <b>nessuno sconto</b>
+                    </div>
+                    <div style={{ marginTop: 4 }}>
+                      Sono le percentuali <b>massime</b>: ogni prodotto sconta quanto il listino rivenditori gli consente.
+                      Le soglie si cambiano in <b>Listini rivenditori → Le soglie dei livelli</b>, e questo codice le segue da sé.
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 200px" }}>
               <Field label="Tipo di sconto">
@@ -47095,8 +47247,18 @@ function PaginaGeneraCoupon({ coupon, categorieProdotti, prodottiCategorie = [],
                 </select>
               </Field>
             </div>
-            <div style={{ flex: "1 1 150px" }}><Field label={tipoSconto === "percent" ? "Valore (%)" : "Valore (€)"}><input type="number" min="0" step="0.01" style={inputStyle} value={valore} onChange={(e) => setValore(e.target.value)} /></Field></div>
-            {tipoSconto === "percent" && (
+            <div style={{ flex: "1 1 150px" }}>
+              <Field label={rivenditoreLivello ? "Massimo del livello (%)" : (tipoSconto === "percent" ? "Valore (%)" : "Valore (€)")}>
+                <input
+                  type="number" min="0" step="0.01" data-valore-coupon
+                  style={{ ...inputStyle, opacity: rivenditoreLivello ? 0.65 : 1 }}
+                  value={valore} readOnly={!!rivenditoreLivello}
+                  title={rivenditoreLivello ? "Lo scrive il livello: e' frazione x tetto, e si cambia dai Listini rivenditori" : undefined}
+                  onChange={(e) => setValore(e.target.value)}
+                />
+              </Field>
+            </div>
+            {tipoSconto === "percent" && !rivenditoreLivello && (
               <div style={{ flex: "1 1 220px" }}>
                 <Field label="La percentuale si legge">
                   <select style={inputStyle} value={baseSconto} onChange={(e) => setBaseSconto(e.target.value)}>
@@ -47205,10 +47367,22 @@ function PaginaGeneraCoupon({ coupon, categorieProdotti, prodottiCategorie = [],
                   )}
                 </div>
               )}
+              {/* SU UN CODICE DI RIVENDITORE LA FORZATURA NON SI OFFRE:
+                  forzare vuol dire scontare piatto contro il listino, e
+                  questo codice esiste per seguirlo scaglione per
+                  scaglione. Lo vieta anche il database
+                  (`coupon_rivenditore_non_si_forza`), e un rifiuto su una
+                  scheda piena si legge come un guasto. */}
+              {rivenditoreLivello ? (
+                <div style={{ ...fontBody, fontSize: 11.5, color: MUTED, marginTop: 10, lineHeight: 1.45 }}>
+                  Un codice di rivenditore non si può forzare: la sua legge sono gli scaglioni qui sopra.
+                </div>
+              ) : (
               <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", marginTop: 10 }}>
                 <input type="checkbox" data-forza-sconto checked={forzato} onChange={(e) => setForzato(e.target.checked)} style={{ width: 15, height: 15 }} />
                 <span style={{ ...fontBody, fontSize: 13, fontWeight: 700, color: NAVY }}>Forza lo sconto piatto, contro il listino</span>
               </label>
+              )}
               {forzato && (
                 <div style={{ marginTop: 8 }}>
                   <Field label="Perché lo forzi (obbligatorio)">
@@ -76682,7 +76856,11 @@ export function PaginaPOS({ prodottiShop, categorieProdotti, prodottiCategorie, 
   const puoScontoExtra = ruoloUtente === "programmatore";
   const scontoExtraNum = scontoExtraValore === "" ? 0 : parseNum(scontoExtraValore);
   const scontoExtra = puoScontoExtra && scontoExtraNum > 0 ? round2(scontoExtraNum) : 0;
-  const couponNum = couponValore === "" ? 0 : parseNum(couponValore);
+  // LA PERCENTUALE SCRITTA SUL CODICE. Per quasi tutti i codici e' anche
+  // quella che si applica; per il codice di un rivenditore e' solo il
+  // TETTO del suo livello, e quella vera la decide la fascia di
+  // riassortimento del carrello — vedi `fasciaRivenditore` piu' sotto.
+  const couponNominale = couponValore === "" ? 0 : parseNum(couponValore);
   // Su cosa si legge la percentuale del coupon lo dice il coupon stesso:
   // sul prezzo (come e' sempre stato) o sul margine. Lo sconto scritto a
   // mano resta quello che e' sempre stato — e' un importo deciso caso
@@ -76718,7 +76896,13 @@ export function PaginaPOS({ prodottiShop, categorieProdotti, prodottiCategorie, 
     // e fino a quando vale: un codice che scade domani va saputo PRIMA
     // di prometterlo a chi sta al telefono
     const fino = c.valido_fino_a ? ` · fino al ${fmtData(c.valido_fino_a)}` : "";
-    return `${String(c.codice).toUpperCase()} · ${quanto}${chi ? ` · ${chi}` : ""}${dove}${fino}`;
+    // E SE E' DI UN RIVENDITORE LO DICE, perche' quella percentuale non e'
+    // quella che si applichera': e' il tetto del suo livello, e la fascia
+    // la decide il valore dell'ordine.
+    const livello = c.rivenditore_livello
+      ? ` · rivenditore ${toTitleCase(c.rivenditore_livello)}: a scaglioni, max ${quanto.replace("−", "")}`
+      : "";
+    return `${String(c.codice).toUpperCase()} · ${quanto}${livello}${chi ? ` · ${chi}` : ""}${dove}${fino}`;
   };
   // A CHI VANNO I PUNTI DI QUESTA VENDITA, quando il codice e' di una
   // master. Non e' un dettaglio tecnico: `v_punti_master_righe`, se
@@ -76782,8 +76966,30 @@ export function PaginaPOS({ prodottiShop, categorieProdotti, prodottiCategorie, 
                       </span>
                     </div>
                     ) : (
-                    <div style={{ ...fontBody, fontSize: 11.5, fontWeight: 700, color: "#2E7D32", marginTop: 3 }}>
-                      Codice valido: −{fmtPctErp2(percentualeDaTabelle)}
+                    <div style={{ ...fontBody, fontSize: 11.5, fontWeight: 700, color: sottoIlMinimoRivenditore ? "#8A6A1B" : "#2E7D32", marginTop: 3, lineHeight: 1.45 }}>
+                      {/* VERDE E ZERO E' LA PEGGIORE DELLE RISPOSTE: un
+                          rivenditore sotto il minimo d'ordine non sconta
+                          niente, e «Codice valido: −0,00%» in verde fa
+                          credere a chi batte di aver scontato. */}
+                      {sottoIlMinimoRivenditore
+                        ? "Codice valido, ma su questo carrello non sconta niente."
+                        : <>Codice valido: −{fmtPctErp2(percentualeDaTabelle)}</>}
+                      {/* IL CODICE DI UN RIVENDITORE NON HA UNA
+                          PERCENTUALE SUA: ha un livello, e la fascia la
+                          decide il valore dell'ordine. Se non si legge
+                          qui, «−20%» su un codice che dice 30 sembra un
+                          difetto dell'app — ed e' invece la tabella dei
+                          riassortimenti che funziona. */}
+                      {fasciaRivenditore && (
+                        <span data-fascia-rivenditore style={{ display: "block", ...fontBody, fontSize: 11, fontWeight: 400, color: grigioCarrello, marginTop: 1 }}>
+                          {fasciaRivenditore.livello
+                            ? <>Rivenditore <b>{fasciaRivenditore.posseduto.nome}</b> · fascia <b>{fasciaRivenditore.livello.nome}</b> su {fmtEuroErp2(fasciaRivenditore.totale)} netti
+                              {fasciaRivenditore.motivo === "ordine_piccolo"
+                                ? <> — il suo massimo e' {fmtPctErp2(nominalePct(fasciaRivenditore.posseduto, parametriListino.tetto))}, ma su questo importo la tabella dei riassortimenti da' {fmtPctErp2(fasciaRivenditore.scontoPct)}.</>
+                                : <> — la fascia piena del suo livello.</>}</>
+                            : <>Rivenditore <b>{fasciaRivenditore.posseduto.nome}</b> · <b style={{ color: "#C0392B" }}>sotto il minimo d'ordine</b>: {fmtEuroErp2(fasciaRivenditore.totale)} netti, ne servono {fmtEuroErp2(fasciaRivenditore.minimo)}. Mancano {fmtEuroErp2(fasciaRivenditore.mancano)}.</>}
+                        </span>
+                      )}
                       {/* PERCHE' LA CIFRA NON E' QUELLA SCRITTA SUL CODICE.
                           Dal 19/11/2026 sopra la soglia la percentuale del
                           coupon e' un TETTO: ogni prodotto sconta quanto il
@@ -76851,11 +77057,18 @@ export function PaginaPOS({ prodottiShop, categorieProdotti, prodottiCategorie, 
   // il coupon attivo passa dal listino? La domanda si puo' fare solo
   // dopo aver letto i parametri: finche' non ci sono, non si sconta
   // niente di piu' di quello che si sconterebbe comunque.
-  const couponSegueIlListino = passaDalListino({
+  // IL CODICE DI UN RIVENDITORE PASSA SEMPRE DAL LISTINO, qualunque sia
+  // la fascia. Senza questa riga una Partner al 10% — o una Professional
+  // il cui ordine scende nella fascia del 10% — cadrebbe sotto la soglia
+  // dello sconto libero e si vedrebbe scontare il 10% PIATTO su tutto il
+  // carrello, N2 Fixa compreso, che di margine non ne ha. La soglia
+  // esiste per gli sconti promozionali, non per un listino.
+  const couponDiRivenditore = !!couponAttivo?.rivenditore_livello;
+  const couponSegueIlListino = (couponDiRivenditore || passaDalListino({
     valore: couponAttivo?.valore,
     soglia: parametriListino?.soglia,
     forzato: couponAttivo?.forzato,
-  }) && parametriListino != null;
+  })) && parametriListino != null;
   useEffect(() => {
     if (parametriListino) return;
     let vivo = true;
@@ -76930,8 +77143,76 @@ export function PaginaPOS({ prodottiShop, categorieProdotti, prodottiCategorie, 
   // Meglio lo sconto di prima per mezzo secondo che un prezzo che balla
   // davanti alla cliente.
   const listinoCoupon = couponSegueIlListino && cedibiliCoupon
-    ? { soglia: parametriListino.soglia, tetto: parametriListino.tetto, forzato: !!couponAttivo?.forzato, cedibili: cedibiliCoupon }
+    ? {
+      // soglia ZERO su un codice di rivenditore: `scontoCouponCarrello`
+      // la ricontrolla per conto suo riga per riga, e con la soglia vera
+      // una fascia al 10% tornerebbe a scontare piatto.
+      soglia: couponDiRivenditore ? 0 : parametriListino.soglia,
+      tetto: parametriListino.tetto,
+      forzato: !!couponAttivo?.forzato,
+      cedibili: cedibiliCoupon,
+    }
     : null;
+  // I LIVELLI DEL PROGRAMMA RIVENDITORI, letti solo quando servono: i
+  // minimi di riassortimento e le frazioni si cambiano dalla pagina dei
+  // listini, quindi non si scrivono qui.
+  const [livelliRivenditori, setLivelliRivenditori] = useState(null);
+  useEffect(() => {
+    if (!couponDiRivenditore || livelliRivenditori) return;
+    let vivo = true;
+    supabase.from("rivenditori_livelli").select("*").then(({ data, error }) => {
+      if (!vivo) return;
+      setLivelliRivenditori(error ? [] : (data || []));
+    });
+    return () => { vivo = false; };
+  }, [couponDiRivenditore, livelliRivenditori]);
+  // QUANTO VALE QUESTO CARRELLO AI PREZZI DI UN LIVELLO, al netto.
+  //
+  // E' il totale su cui il regolamento dice di misurare la fascia: «il
+  // controllo si fa sul totale dell'ordine ai prezzi del livello
+  // candidato». Netto e non lordo perche' la tabella dei riassortimenti
+  // si intitola «Ordine netto» — l'IVA e' di ogni prodotto, e dividere
+  // tutto per 1,22 direbbe il falso sulle due consulenze a IVA 0.
+  //
+  // Lo sconto di riga e' lo stesso di `scontoCouponCarrello`: cedibile x
+  // frazione del livello. Una riga col prezzo concordato a mano, o di un
+  // prodotto fuori listino, entra nel totale al suo prezzo e senza
+  // sconto — e' quello che il cliente paga.
+  const nettoCarrelloAlLivello = React.useCallback((livello) => {
+    if (!livello || !cedibiliCoupon) return null;
+    const frazione = Number(livello.frazione);
+    if (!(frazione > 0)) return null;
+    let netto = 0;
+    (carrello || []).forEach((r) => {
+      const prodotto = prodottiPerId[r.prodottoId];
+      const lordo = (Number(r.prezzo) || 0) * (Number(r.quantita) || 0);
+      if (!(lordo > 0)) return;
+      const iva = Number(prodotto?.aliquota_iva);
+      const nettoRiga = lordo / (1 + (Number.isFinite(iva) ? iva : 22) / 100);
+      const coperta = !coperturaCoupon || coperturaCoupon(r.prodottoId);
+      const ced = coperta && r.prezzoListino == null ? Number(cedibiliCoupon.get(r.prodottoId)) || 0 : 0;
+      netto += nettoRiga * (1 - (ced * frazione) / 100);
+    });
+    return Math.round(netto * 100) / 100;
+  }, [carrello, prodottiPerId, cedibiliCoupon, coperturaCoupon]);
+  // LA FASCIA DI QUESTO CARRELLO. `null` quando il codice non e' di un
+  // rivenditore, o finche' livelli e cedibili non sono arrivati: nel
+  // frattempo vale il nominale, che e' il tetto — meglio lo sconto di
+  // prima per mezzo secondo che un prezzo che balla davanti alla cliente.
+  const fasciaRivenditore = useMemo(() => {
+    if (!couponDiRivenditore || !livelliRivenditori?.length || !cedibiliCoupon || !parametriListino) return null;
+    const suo = livelliRivenditori.find((l) => l.codice === couponAttivo.rivenditore_livello);
+    if (!suo) return null;
+    return { ...fasciaDelCarrello(suo, livelliRivenditori, nettoCarrelloAlLivello, parametriListino.tetto), posseduto: suo };
+  }, [couponDiRivenditore, livelliRivenditori, cedibiliCoupon, parametriListino, couponAttivo?.rivenditore_livello, nettoCarrelloAlLivello]);
+  // LA PERCENTUALE CHE VALE DAVVERO. Da qui in giu' `couponNum` e' una
+  // sola cosa in tutto il banco — il totale, le righe, la pastiglia, la
+  // riga dell'IVA — perche' due idee della percentuale di un codice
+  // vorrebbero dire un prezzo detto e un prezzo incassato diversi.
+  const couponNum = fasciaRivenditore ? fasciaRivenditore.scontoPct : couponNominale;
+  // un rivenditore che non arriva al minimo d'ordine del suo livello
+  // piu' basso: il codice e' buono, lo sconto e' zero
+  const sottoIlMinimoRivenditore = !!fasciaRivenditore && !fasciaRivenditore.livello;
   const cartaDiClasse = couponNeedlingAttivo ? fasceNeedlingCartaPos : fasceCorsiCartaPos;
   const contantiDiClasse = couponNeedlingAttivo ? fasceNeedlingContantiPos : fasceContantiCorsiPos;
   // LE TABELLE DI SCONTO DI QUESTO CARRELLO, LETTE PER UN METODO.
@@ -77289,6 +77570,13 @@ export function PaginaPOS({ prodottiShop, categorieProdotti, prodottiCategorie, 
   // l'imponibile (quelle non sono uno sconto sui prodotti).
   const dettaglioNetto = useMemo(() => {
     if (!couponAttivo || baseCoupon !== "netto" || couponAFasce) return null;
+    // E NIENTE RIGHE QUANDO COMANDA IL LISTINO (02/12/2026). Questi due
+    // numeri nascono da UNA percentuale sul netto coperto; col listino
+    // ogni prodotto sconta la sua parte, quindi «netto scontato» e
+    // «imponibile» non tornerebbero con il totale che si incassa — due
+    // numeri veri che insieme dicono una cosa falsa. Vale da oggi anche
+    // per `need30`, dove era sbagliato dal 19/11 senza che si vedesse.
+    if (listinoCoupon) return null;
     // e niente righe in splittato: l'imponibile di una vendita mista e' il
     // contante per intero piu' il netto del resto, quindi questi due pezzi
     // non farebbero piu' la riga «Imponibile» qui sotto — due numeri veri
@@ -77310,6 +77598,12 @@ export function PaginaPOS({ prodottiShop, categorieProdotti, prodottiCategorie, 
       libero: round2(libero + speseSpedizione / 1.22),
     };
   }, [couponAttivo, baseCoupon, couponAFasce, senzaIva, omaggioAttivo, provvigioniScalabili,
+      // `listinoCoupon` arriva mezzo secondo dopo il codice (i cedibili
+      // si leggono dal database): senza di lui fra le dipendenze il
+      // memo restava quello di prima, e le due righe del netto
+      // continuavano a comparire su un carrello che il listino stava
+      // gia' scontando. Trovato dal banco di prova il 02/12/2026.
+      listinoCoupon,
       couponNum, carrello, prodottiPerId, coperturaCoupon, speseSpedizione]);
   // Le righe che finiscono sulla pagina di pagamento. Devono sommare
   // esattamente quello che si incassa, sconti compresi: la pagina di

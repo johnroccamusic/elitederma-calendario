@@ -137,8 +137,12 @@ describe("la tendina al banco", () => {
     const p = await apriBanco("amministratore");
     const tendina = tendinaCodici(p);
     expect(tendina).toBeTruthy();
+    // i gruppi sono quelli che hanno davvero delle righe, nell'ordine
+    // dichiarato: una famiglia vuota non si disegna — qui manca quella
+    // dei rivenditori, che in questo archivio non ha codici
     const gruppi = [...tendina.querySelectorAll("optgroup")].map((g) => g.label);
-    expect(gruppi).toEqual(FAMIGLIE_CODICE_BANCO.map((f) => f.titolo));
+    const presenti = new Set(codiciDaScegliereAlBanco(COUPON, OGGI).map((c) => c.famiglia));
+    expect(gruppi).toEqual(FAMIGLIE_CODICE_BANCO.filter((f) => presenti.has(f.chiave)).map((f) => f.titolo));
     const voci = [...tendina.options].map((o) => o.textContent).join(" | ");
     // un referral si riconosce dal nome della master, non dalla sigla
     expect(voci).toContain("TG997U · −4,38% · Referral — TOMMASO GIUMBINI");

@@ -157,8 +157,15 @@ Deno.serve(async (req) => {
     .in("chiave", ["tetto_sconto_pct", "soglia_sconto_libero_pct"]);
   const perChiave: Record<string, number> = {};
   (parametri || []).forEach((r: any) => { perChiave[r.chiave] = Number(r.numero); });
+  // IL CODICE DI UN RIVENDITORE PASSA SEMPRE DAL LISTINO (02/12/2026),
+  // anche quando il massimo del suo livello sta sotto la soglia dello
+  // sconto libero: Partner fa il 10% e la soglia e' 10. Senza questa
+  // riga quel codice arriverebbe al sito senza la frazione, e lo
+  // sconterebbe PIATTO su tutto — N2 Fixa compreso, che di margine non
+  // ne ha. La soglia esiste per le promozioni, non per un listino.
   const seguiIlListino = riga.tipo_sconto === "percent"
-    && passaDalListino({ valore: riga.valore, soglia: perChiave.soglia_sconto_libero_pct, forzato: riga.forzato });
+    && (!!riga.rivenditore_livello
+      || passaDalListino({ valore: riga.valore, soglia: perChiave.soglia_sconto_libero_pct, forzato: riga.forzato }));
   const frazione = seguiIlListino ? frazioneDelTetto(riga.valore, perChiave.tetto_sconto_pct ?? 50) : 0;
   const metaListino = frazione > 0 ? [{ key: "_ed_frazione_cedibile", value: String(frazione) }] : [];
 

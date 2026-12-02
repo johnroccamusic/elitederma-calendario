@@ -129,8 +129,13 @@ Deno.serve(async (req) => {
     .in("chiave", ["tetto_sconto_pct", "soglia_sconto_libero_pct"]);
   const perChiave: Record<string, number> = {};
   (parametri || []).forEach((r: any) => { perChiave[r.chiave] = Number(r.numero); });
+  // IL CODICE DI UN RIVENDITORE PASSA SEMPRE DAL LISTINO (02/12/2026):
+  // vedi il commento gemello in `woo-crea-coupon`. Partner fa il 10% e
+  // la soglia e' 10, quindi senza questa riga «Riscrivi sul sito»
+  // toglierebbe la frazione a un codice che la deve avere.
   const seguiIlListino = riga.tipo_sconto === "percent"
-    && passaDalListino({ valore: riga.valore, soglia: perChiave.soglia_sconto_libero_pct, forzato: riga.forzato });
+    && (!!riga.rivenditore_livello
+      || passaDalListino({ valore: riga.valore, soglia: perChiave.soglia_sconto_libero_pct, forzato: riga.forzato }));
   const frazione = seguiIlListino ? frazioneDelTetto(riga.valore, perChiave.tetto_sconto_pct ?? 50) : 0;
   const metaListino = { key: "_ed_frazione_cedibile", value: frazione > 0 ? String(frazione) : "" };
 

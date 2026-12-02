@@ -1571,6 +1571,144 @@ calendario in una prova è una prova con una scadenza** — e questa scadeva
 un'ora al giorno, che è il modo peggiore: rossa solo per chi lavora di
 notte.
 
+### Il codice di un rivenditore non ha uno sconto fisso: segue i suoi scaglioni (02/12/2026)
+
+Il titolare, mandando la tabella «5. I riassortimenti» del regolamento:
+«sugli sconti dobbiamo far capire al sistema che si tratta di un
+rivenditore che a differenza degli altri non ha sconto fisso ma se fa dei
+minimi d'ordine più bassi l'app deve seguire la tabella dei
+riassortimenti». E subito dopo: «quindi quando vado a creare un codice
+devo dire se è di un rivenditore che segue i suoi scaglioni».
+
+**UN CODICE PORTA UN LIVELLO, NON UNA PERCENTUALE** (colonna
+`coupon.rivenditore_livello`, migrazione `20261202150000`, nessun dato
+toccato: 94 coupon, zero con un livello). Una Professional che ordina 300 €
+prende il 30%; la stessa che ne ordina 180 prende il 20%; sotto 100 €
+niente. `valore` resta scritto e resta vero — è la percentuale **massima**
+del livello, quella che la tabella del regolamento chiama così — perché la
+leggono la pastiglia del banco, il controllo del tetto e il coupon di
+WooCommerce.
+
+**La percentuale del livello NON si scrive in tabella**: è `frazione ×
+tetto_sconto_pct`, e tutte e due si cambiano da Listini rivenditori. Una
+terza dichiarazione della stessa cosa, un giorno, si contraddice con le
+altre due. Per lo stesso motivo nel modulo il campo del valore è **in sola
+lettura** appena si scegli il livello.
+
+**LA FASCIA SI MISURA SU UN TOTALE CHE DIPENDE DALLA FASCIA**, ed è il
+punto che rende questo lavoro diverso da un filtro. Il regolamento dice
+«il controllo si fa sul totale dell'ordine **ai prezzi del livello
+candidato**»: quindi la fascia decide lo sconto e lo sconto decide il
+totale su cui si misura la fascia. Il giro si chiude provando i livelli
+**dal più alto in giù** e fermandosi al primo che si regge coi suoi
+prezzi — lo stesso algoritmo di `avvisoFasciaSuperiore`, che esisteva già.
+`fasciaDelCarrello` (in `src/rivenditori/regole.js`, accanto alle altre
+regole dei riassortimenti) riceve `nettoAlLivello(livello)` e di prezzi non
+ne tocca nessuno: li sa chi ha il carrello in mano. Tornando `null` quella
+funzione dice «non lo so», e quel candidato **si salta** invece di essere
+contato come zero — contarlo zero abbasserebbe la fascia, cioè sconterebbe
+meno del dovuto per un dato mancante.
+
+**Il netto è di ogni prodotto, non diviso 1,22.** La tabella si intitola
+«Ordine netto» e due consulenze sono a IVA 0: dividere tutto per 1,22
+direbbe il falso su di loro.
+
+**IL CODICE DI UN RIVENDITORE PASSA SEMPRE DAL LISTINO**, qualunque sia la
+fascia, e va scritto perché è il modo in cui questo si rompe in silenzio:
+Partner fa il **10%** e la soglia dello sconto libero è **10**, quindi
+`passaDalListino` direbbe di no e quel codice sconterebbe **piatto** su
+tutto il carrello — N2 Fixa compreso, che di margine non ne ha. La soglia
+esiste per le promozioni, non per un listino. Vale in **tre posti**: il
+banco, `woo-crea-coupon` e `woo-aggiorna-coupon`; al banco la si ottiene
+passando `soglia: 0` dentro `listinoCoupon`, perché
+`scontoCouponCarrello` la ricontrolla per conto suo riga per riga.
+
+**E NON SI FORZA.** Forzare vuol dire scontare piatto contro il listino, e
+questo codice esiste per seguirlo scaglione per scaglione: le due cose
+insieme non vogliono dire niente, e sulla stessa riga vincerebbe a caso
+quella che un ramo guarda per prima. Lo vieta il database
+(`coupon_rivenditore_non_si_forza`) e il modulo non offre la spunta — un
+rifiuto del database su una scheda piena si legge come un guasto.
+
+**IL LIVELLO DEVE ESISTERE** (chiave esterna verso
+`rivenditori_livelli.codice`): scritto «profesional», il codice non
+troverebbe nessuna fascia e sconterebbe **zero in silenzio**, mentre al
+banco si legge «codice valido» e il cliente paga pieno.
+
+**Cosa si legge al banco**, sotto il codice: «Rivenditore Professional ·
+fascia Standard su 198,40 € netti — il suo massimo è 30,00%, ma su questo
+importo la tabella dei riassortimenti dà 20,00%». Senza quella riga,
+«−20%» su un codice che dice 30 sembra un difetto dell'app — ed è invece
+la tabella che funziona. **E sotto il minimo non si legge verde:** un
+rivenditore che non arriva ai 100 € non sconta niente, e «Codice valido:
+−0,00%» in verde farebbe credere a chi batte di aver scontato. Si legge
+«Codice valido, ma su questo carrello non sconta niente» più quanto manca.
+
+**Nel modulo, gli scaglioni si leggono prima di salvare** — «da € 250 in
+su → 30,00% · da € 150 a € 249,99 → 20,00% · da € 100 a € 149,99 → 10,00%
+· sotto € 100 → nessuno sconto» — ricavati dai minimi dei livelli e mai
+oltre il livello scelto: una Professional non prende il 40% nemmeno con un
+ordine da duemila euro.
+
+**IL SITO NON SA FARE LE FASCE, e il rimedio è la spesa minima.** Un
+coupon di WooCommerce porta **una** percentuale: lo snippet
+`elitederma-sconto-fasce.php` sa applicare la frazione per prodotto, non
+sa quale fascia spetta a quell'ordine. Quindi un codice di rivenditore
+nasce con `spesa_minima` = il **minimo del suo livello**: sotto quella
+cifra il sito **rifiuta il codice** invece di concedere il massimo del
+livello. È più severo della tabella e mai più generoso — al banco le
+fasce basse continuano a valere, perché lì il conto lo fa l'app. Per
+avere le fasce anche sul sito servirebbe mettere i minimi nelle meta del
+coupon e aggiornare lo snippet, che da qui non si scrive.
+
+**Un difetto vero trovato dal banco di prova, e non era di questo
+lavoro:** `dettaglioNetto` — le due righe «Netto scontato / Netto non
+scontato» nel riquadro dei conti — nasce da **una** percentuale sul netto
+coperto, ma dal 19/11 col listino ogni prodotto sconta la sua parte,
+quindi quei numeri non tornavano col totale che si incassa. Adesso quelle
+righe **non compaiono quando comanda il listino**: due numeri veri che
+insieme dicono una cosa falsa. Era sbagliato anche su `need30` da due
+settimane, senza che si vedesse. E il `useMemo` non aveva
+`listinoCoupon` fra le dipendenze, quindi restava quello di prima mezzo
+secondo dopo l'arrivo dei cedibili.
+
+**La tendina del banco ha una famiglia in più**, prima di tutte: «Codici
+dei rivenditori — a scaglioni», e la voce dice «rivenditore Professional:
+a scaglioni, max 30%». Mescolarlo ai codici per tutti vorrebbe dire
+leggere il suo tetto come se fosse lo sconto.
+
+Prove in `prove/codice-rivenditore-a-scaglioni.test.jsx` (26). La prima
+vale più delle altre: **la tabella del regolamento, riga per riga e
+colonna per colonna** — trenta numeri — ricavata dai cinque minimi dei
+livelli, più il confronto fra `fasciaRiassortimento` e
+`fasciaDelCarrello`, che devono dire gli stessi numeri. Poi il caso
+circolare (480 € a prezzi Distributor, 520 a prezzi Premium: vince
+Premium), il livello che non si supera mai, il prezzo sconosciuto che
+salta il candidato, il banco **montato e battuto** nei due carrelli, e il
+modulo con la spunta, il livello, il valore in sola lettura, la forzatura
+assente e il payload salvato davvero. Più tre guardie che rileggono la
+migrazione, le due edge function e App.jsx.
+
+**Provata rossa** rimettendo la percentuale fissa: cadono due prove — e la
+prima volta **non ne cadeva nessuna**, perché controllavano la frase e non
+i soldi. È la trappola di questo banco: una prova che legge la
+spiegazione passa anche quando il conto è sbagliato. Adesso guardano gli
+euro — 161,64 di sconto su dodici pezzi, zero su uno.
+
+**DUE EDGE FUNCTION DA PUBBLICARE** (il classificatore nega il deploy a
+me; `deno check` verde su tutte e due):
+
+```
+supabase functions deploy woo-crea-coupon --project-ref snhvvipszhfllrgemsdu
+supabase functions deploy woo-aggiorna-coupon --project-ref snhvvipszhfllrgemsdu
+```
+
+Finché non lo sono, un codice di rivenditore **al banco funziona da
+subito** — lì il conto lo fa l'app — mentre sul sito un codice di livello
+**Partner** arriverebbe senza la frazione e sconterebbe piatto il 10%. Dai
+livelli Standard in su il sito è già giusto, perché quelle percentuali
+superano la soglia da sé.
+
 ### Tutti i codici sconto, al banco di chi amministra (02/12/2026)
 
 Il titolare: «ho creato un codice claudia30, tutti i codici devono

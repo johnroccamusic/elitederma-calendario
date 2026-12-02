@@ -179,6 +179,65 @@ export function livelloPerImporto(importo, livelli) {
   return candidati.length ? candidati[candidati.length - 1] : null;
 }
 
+// LA FASCIA CHE VALE PER *QUESTO* CARRELLO. 02/12/2026.
+//
+// Il titolare: «sugli sconti dobbiamo far capire al sistema che si tratta
+// di un rivenditore che a differenza degli altri non ha sconto fisso ma se
+// fa dei minimi d'ordine più bassi l'app deve seguire la tabella dei
+// riassortimenti».
+//
+// `fasciaRiassortimento` qui sotto risponde alla stessa domanda a partire
+// da UN importo già noto. Questa risponde quando l'importo non si conosce
+// ancora, perché dipende dallo sconto che si sta cercando: il regolamento
+// dice «il controllo si fa sul totale dell'ordine **ai prezzi del livello
+// candidato**», quindi la fascia decide lo sconto e lo sconto decide il
+// totale su cui si misura la fascia. Il giro si chiude provando i livelli
+// DAL PIÙ ALTO IN GIÙ e fermandosi al primo che si regge in piedi coi suoi
+// prezzi — è lo stesso algoritmo di `avvisoFasciaSuperiore`.
+//
+// `nettoAlLivello(livello)` è il totale netto del carrello ai prezzi di
+// quel livello: lo sa chi ha il carrello in mano — il banco, o la vista
+// del listino — non questo file, che di prezzi non ne tocca nessuno.
+// Tornando `null` dice «non lo so»: quel candidato si salta invece di
+// essere contato come zero, o un prezzo mancante abbasserebbe la fascia.
+export function fasciaDelCarrello(livelloPosseduto, livelli, nettoAlLivello, tettoPct = TETTO_SCONTO_DEFAULT) {
+  const attivi = livelliAttivi(livelli);
+  if (!livelloPosseduto || !attivi.length) {
+    return { livello: null, scontoPct: 0, motivo: "senza_qualifica", totale: null, mancano: null, minimo: null };
+  }
+  // mai sopra il livello posseduto: un ordine da 3.000 € di una Partner
+  // resta Partner. È la stessa riga di `fasciaRiassortimento`, e senza
+  // di lei la tabella del regolamento direbbe un'altra cosa.
+  const candidati = attivi.filter((l) => Number(l.ordine) <= Number(livelloPosseduto.ordine)).reverse();
+  for (const c of candidati) {
+    const t = nettoAlLivello(c);
+    if (t == null) continue;
+    if (t >= Number(c.riassortimento_minimo_eur)) {
+      return {
+        livello: c,
+        scontoPct: nominalePct(c, tettoPct),
+        totale: Math.round(t * 100) / 100,
+        minimo: Number(c.riassortimento_minimo_eur),
+        mancano: null,
+        motivo: Number(c.ordine) < Number(livelloPosseduto.ordine) ? "ordine_piccolo" : "pieno",
+      };
+    }
+  }
+  // sotto il minimo del livello più basso: nessuno sconto, e si dice
+  // quanto manca — è la sola cosa utile da dire a chi sta al telefono
+  const piuBasso = candidati[candidati.length - 1];
+  const t = nettoAlLivello(piuBasso);
+  const minimo = Number(piuBasso.riassortimento_minimo_eur);
+  return {
+    livello: null,
+    scontoPct: 0,
+    totale: t == null ? null : Math.round(t * 100) / 100,
+    minimo,
+    mancano: t == null ? null : Math.round((minimo - t) * 100) / 100,
+    motivo: "sotto_il_minimo",
+  };
+}
+
 export function fasciaRiassortimento(importo, livelloPosseduto, livelli, tettoPct = TETTO_SCONTO_DEFAULT) {
   const perImporto = livelloPerImporto(importo, livelli);
   if (!perImporto || !livelloPosseduto) {
