@@ -346,6 +346,16 @@ describe("le immagini sono grandi il doppio del solito", () => {
 
 // ---------------------------------------------------------------------
 const scritte = [];
+// Il codice senza le sue spiegazioni: i blocchi /* */ e le righe //,
+// lasciando stare i «//» che stanno dentro un indirizzo (https://).
+function senzaCommenti(testo) {
+  return testo
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .split("\n")
+    .map((r) => r.replace(/(^|[^:"'`])\/\/.*$/, "$1"))
+    .join("\n");
+}
+
 function database(extra = {}) {
   scritte.length = 0;
   return rispondiCon({
@@ -842,6 +852,25 @@ describe("il PDF esce davvero", () => {
     });
     expect(r.fontDellaLinguaSbagliata).toBe(false);
     expect(r.cineseMancanti).toContain("稀");
+  });
+
+  it("sul foglio la spedizione tolta NON si annuncia", () => {
+    // 02/12/2026, il titolare guardando il listino generato: «questa
+    // frase non ci deve essere». Quel 30% è un conto nostro, e il foglio
+    // va al fornitore. La guardia sta qui perché il commento che
+    // c'era argomentava il contrario — «un prezzo più basso senza una
+    // parola accanto si legge come un prezzo diverso» — quindi è
+    // esattamente il genere di riga che qualcuno rimette credendo di
+    // correggere una dimenticanza.
+    // SENZA I COMMENTI: al primo giro questa prova è inciampata nella
+    // PROPRIA spiegazione, che cita la frase tolta — una prova che non
+    // distingue il codice dalla sua spiegazione protegge niente e accusa
+    // a caso (già pagato il 24/11/2026).
+    const sorgente = senzaCommenti(fs.readFileSync(path.join(process.cwd(), "src", "prezzi", "listinoAcquistiPdf.js"), "utf8"));
+    expect(sorgente).not.toContain("shipping excluded");
+    expect(sorgente).not.toContain("PAROLE.senzaSpedizione");
+    // e il prezzo scende lo stesso: la spunta fa quello che ha sempre fatto
+    expect(prezzoDaStampare({ id: "p1", costo_acquisto: 10 }, { senzaSpedizione: new Set(["p1"]), spedizionePct: 30 })).toBe(7);
   });
 
   it("un logo illeggibile non ferma il foglio", async () => {

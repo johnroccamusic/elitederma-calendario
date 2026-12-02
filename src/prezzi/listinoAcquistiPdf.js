@@ -365,17 +365,17 @@ export async function creaListinoAcquistiPdf(righe, {
         yTesto -= 10;
         pagina.drawText(soloWinAnsi(PAROLE.kit.en), { x: xNome, y: yTesto, size: 7.5, font: normale, color: colore(GRIGIO) });
       }
-      // LA SPEDIZIONE TOLTA SI DICE SULLA RIGA, non solo nel piede: un
-      // prezzo più basso degli altri senza una parola accanto si legge
-      // come un prezzo diverso, non come lo stesso prezzo senza trasporto.
-      const senza = opzioniPrezzo.senzaSpedizione.has(p.id);
-      if (senza) {
-        yTesto -= 10;
-        pagina.drawText(soloWinAnsi(`${PAROLE.senzaSpedizione.it} / ${PAROLE.senzaSpedizione.en} (-${String(spedizionePct).replace(".", ",")}%)`), {
-          x: xNome, y: yTesto, size: 7.5, font: grassetto, color: colore(ROSSO),
-        });
-        if (cinese) scriviCinese(PAROLE.senzaSpedizione.zh, xNome + 170, yTesto, 7.5, ROSSO);
-      }
+      // LA SPEDIZIONE TOLTA NON SI SCRIVE SUL FOGLIO. 02/12/2026, il
+      // titolare guardando il listino generato: «questa frase non ci
+      // deve essere». C'era — «senza spedizione / shipping excluded
+      // (-30%)» in rosso sotto il nome — con la ragione che un prezzo
+      // più basso degli altri senza una parola accanto si legge come un
+      // prezzo diverso. Vale il contrario, ed è una decisione sua: quel
+      // 30% è un conto NOSTRO, e scriverlo su un foglio che va al
+      // fornitore gli racconta come ci formiamo il prezzo. La spunta
+      // resta, il prezzo scende, e la riga non lo annuncia più. In
+      // pagina il prezzo pieno barrato accanto a quello nuovo resta:
+      // lì serve a chi preme la spunta, e non lo legge nessun altro.
 
       const inEuro = prezzoDaStampare(p, opzioniPrezzo);
       const yPrezzo = y - 22;

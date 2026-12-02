@@ -1907,13 +1907,31 @@ codice, che sarebbe una soglia che non si può cambiare senza pubblicare), e
 una percentuale storta — zero, negativa, oltre cento — **vale il prezzo
 pieno**: meglio il pieno che uno negativo o inventato.
 
+**E SUL FOGLIO LA SPEDIZIONE TOLTA NON SI ANNUNCIA** (02/12/2026 sera,
+il titolare guardando il listino generato: «questa frase non ci deve
+essere»). C'era — «senza spedizione / shipping excluded (-30%)» in rosso
+sotto il nome, più `不含运费` — e l'argomento scritto accanto era che un
+prezzo più basso degli altri senza una parola accanto si legge come un
+prezzo diverso. **Vale il contrario, ed è una sua decisione:** quel 30%
+è un conto **nostro**, e scriverlo su un foglio che va al fornitore gli
+racconta come ci formiamo il prezzo. La spunta resta, il prezzo scende
+(10,00 → 7,00), e la riga non lo dice più. **In pagina il prezzo pieno
+barrato resta**: lì serve a chi preme la spunta, e non lo legge nessun
+altro.
+
+La guardia sta nel banco perché quel commento argomentava il contrario:
+è esattamente il genere di riga che qualcuno rimette credendo di
+correggere una dimenticanza. E **rilegge il codice senza i commenti** —
+al primo giro è inciampata nella propria spiegazione, che cita la frase
+tolta: una prova che non distingue il codice dalla sua spiegazione
+protegge niente e accusa a caso (già pagato il 24/11/2026).
+
 **La spunta sta accanto al PREZZO e non accanto all'altra**: due spunte
 vicine che fanno cose opposte — una toglie il prodotto, l'altra gli cambia
 il prezzo — si premono per sbaglio una per l'altra. Sulla riga il prezzo
-pieno resta **barrato** accanto a quello nuovo, e nel PDF la riga porta
-«senza spedizione / shipping excluded / 不含运费 (-30%)»: un prezzo più
-basso degli altri senza una parola accanto si legge come un altro prezzo,
-non come lo stesso senza trasporto.
+pieno resta **barrato** accanto a quello nuovo. Nel PDF invece **non si
+scrive niente**: lo diceva, ed è stato tolto la sera stessa — vedi il
+punto qui sopra.
 
 **E il totale è la somma del FOGLIO, non del costo pieno:** scende con le
 spunte. Due numeri diversi — uno in pagina, uno nel PDF — sarebbero il
@@ -1974,7 +1992,7 @@ Migrazioni `20261202180000` (il secchio del font), `20261202190000` (i
 nomi tradotti), `20261202200000` (la vista degli acquisti) e
 `20261202210000` (il controllo 26) — rollback dentro ognuna, nessun dato
 toccato tranne le traduzioni. Prove in
-`prove/listino-acquisti.test.jsx` (81): le regole e i loro bordi, la
+`prove/listino-acquisti.test.jsx` (82): le regole e i loro bordi, la
 pagina **montata e le due spunte premute davvero** (compreso il controllo
 che scrivano nella chiave giusta e non in quella dell'altro listino), e
 il **PDF generato per davvero** — con le esclusioni, con un logo

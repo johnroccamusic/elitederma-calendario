@@ -22,7 +22,11 @@ export const PAROLE = {
   titolo:        { it: "Listino acquisti",      en: "Purchase price list", zh: "采购价目表" },
   prodotto:      { it: "Prodotto",              en: "Product",             zh: "产品" },
   prezzo:        { it: "Prezzo di acquisto",    en: "Purchase price",      zh: "采购价" },
-  senzaSpedizione: { it: "senza spedizione",    en: "shipping excluded",   zh: "不含运费" },
+  // «senza spedizione» NON c'è più: il titolare l'ha fatta togliere dal
+  // foglio il 02/12/2026 (quel 30% è un conto nostro, e il fornitore non
+  // deve sapere come ci formiamo il prezzo). La voce è tolta invece di
+  // restare qui inutilizzata: una parola che sembra viva e non lo è fa
+  // credere a chi legge che da qualche parte si stampi.
   prodotti:      { it: "prodotti",              en: "products",            zh: "产品" },
   // il singolare, perché su una banda da un prodotto solo si leggeva
   // «1 products»: su un foglio che va a un fornitore si legge come
