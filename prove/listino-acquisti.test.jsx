@@ -25,6 +25,7 @@ import {
   PAROLE, REPARTI, LINGUE, repartoTradotto, conteggioReparto, moneteDisponibili, importo, conSimbolo, cambiValidi,
 } from "../src/prezzi/listinoAcquistiLingue.js";
 import { creaListinoAcquistiPdf, LATO_FOTO, sembraUnFont, cineseSenzaGlifo } from "../src/prezzi/listinoAcquistiPdf.js";
+import { fotoPerPdf } from "../src/prezzi/listinoPdf.js";
 import {
   leggiCambiDelGiorno, cambiDiversi, dataItaliana, scriviCambio, frasesuiCambi,
   INDIRIZZO_CAMBI, FONTE_BCE, FONTE_MANO,
@@ -586,6 +587,17 @@ describe("la pagina", () => {
     expect(p.nodo.querySelector("[data-carica-font]")).toBeFalsy();
   });
 
+  it("e dice quanti prodotti non hanno una foto", async () => {
+    // la riga senza immagine si legge come un guasto: quella volta il
+    // guasto c'era (le foto nostre non passavano dal ponte), ma per
+    // questi la foto non esiste in anagrafica, e dirlo è l'unico modo
+    // di non far cercare un difetto che non c'è
+    const p = await pagina();
+    const avviso = p.nodo.querySelector("[data-senza-foto]");
+    expect(avviso).toBeTruthy();
+    expect(avviso.textContent).toContain("senza immagine");
+  });
+
   it("e dice che non è un listino da consegnare", async () => {
     const p = await pagina();
     expect(p.testo()).toContain("Non è un listino da consegnare");
@@ -871,6 +883,31 @@ describe("il PDF esce davvero", () => {
     expect(sorgente).not.toContain("PAROLE.senzaSpedizione");
     // e il prezzo scende lo stesso: la spunta fa quello che ha sempre fatto
     expect(prezzoDaStampare({ id: "p1", costo_acquisto: 10 }, { senzaSpedizione: new Set(["p1"]), spedizionePct: 30 })).toBe(7);
+  });
+
+  it("una foto NOSTRA non passa dal ponte, e cosi' si vede", async () => {
+    // 02/12/2026, il titolare su una riga senza immagine: «perche' qui
+    // manca l'immagine? sul listino c'e'». `immagine-prodotto` esiste
+    // perche' il sito non manda il permesso di leggere i suoi byte da
+    // un'altra origine, e ammette SOLO gli indirizzi del sito: una foto
+    // caricata dall'app, che sta nel nostro secchio, veniva rifiutata
+    // con un 400 e il PDF la saltava in silenzio. Misurato: 78 prodotti
+    // su 299 nel listino acquisti e 6 su 196 in quello di vendita --
+    // cioe' il difetto c'era da sempre, anche sul listino rivenditori.
+    const base = import.meta.env.VITE_SUPABASE_URL;
+    const chieste = [];
+    globalThis.fetch = async (u) => {
+      chieste.push(String(u));
+      return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), { status: 200, headers: { "Content-Type": "image/png" } });
+    };
+    await fotoPerPdf(`${base}/storage/v1/object/public/shop-immagini/x.png`);
+    expect(chieste[0]).toBe(`${base}/storage/v1/object/public/shop-immagini/x.png`);
+    expect(chieste[0]).not.toContain("immagine-prodotto");
+    // e quella del SITO continua a passare dal ponte: senza, il browser
+    // non puo' leggerne i byte
+    chieste.length = 0;
+    await fotoPerPdf("https://elitederma.shop/wp-content/uploads/2025/04/foto.jpg");
+    expect(chieste[0]).toContain("/functions/v1/immagine-prodotto?url=");
   });
 
   it("un logo illeggibile non ferma il foglio", async () => {

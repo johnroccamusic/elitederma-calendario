@@ -286,6 +286,13 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
   // questo foglio va a un fornitore, e una riga tradotta male che nessuno
   // ha guardato e' un ordine sbagliato.
   const daRileggere = useMemo(() => tutte.filter((r) => r.nome_tradotto_il), [tutte]);
+  // I PRODOTTI SENZA FOTO si contano e si dicono: nel foglio la loro
+  // riga ha un quadrato vuoto, e il titolare l'ha letta come un guasto
+  // («perché qui manca l'immagine?»). Quella volta il guasto c'era
+  // davvero — le foto nostre non passavano dal ponte — ma per questi la
+  // foto non esiste in anagrafica, e dirlo è l'unico modo di non far
+  // cercare un difetto che non c'è.
+  const senzaFoto = useMemo(() => nelPdf.filter((r) => !r.foto_url), [nelPdf]);
   const filtro = cerca.trim().toLowerCase();
 
   async function generaPdf() {
@@ -363,6 +370,14 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
                 Correggili qui sotto: basta scriverci sopra, e quella riga esce da questo conto.
               </div>
             )}
+            {senzaFoto.length > 0 && (
+              <div data-senza-foto={senzaFoto.length} style={{ color: "#8A6D1D", marginTop: 4 }}>
+                {senzaFoto.length === 1 ? "Un prodotto non ha" : `${senzaFoto.length} prodotti non hanno`} una foto in anagrafica: sul foglio {senzaFoto.length === 1 ? "la sua riga esce" : "le loro righe escono"} senza immagine.{" "}
+                {senzaFoto.slice(0, 5).map((r) => r.nome).join(" · ")}
+                {senzaFoto.length > 5 ? ` e altri ${senzaFoto.length - 5}` : ""}.
+              </div>
+            )}
+
             {senzaCosto.length > 0 && (
               <div data-senza-costo={senzaCosto.length} style={{ color: ROSSO, marginTop: 4 }}>
                 {senzaCosto.length === 1 ? "Un prodotto non ha" : `${senzaCosto.length} prodotti non hanno`} il costo d’acquisto in anagrafica, quindi {senzaCosto.length === 1 ? "resta" : "restano"} fuori:{" "}

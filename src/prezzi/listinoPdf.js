@@ -52,8 +52,21 @@ export function accorcia(testo, font, dimensione, larghezza) {
 export async function fotoPerPdf(url, latoPx = LATO_FOTO_SCARICATA) {
   if (!url) return null;
   try {
-    const indirizzo = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/immagine-prodotto?url=${encodeURIComponent(url)}`;
-    const risposta = await fetch(indirizzo, { headers: { apikey: import.meta.env.VITE_SUPABASE_ANON_KEY } });
+    // LE NOSTRE FOTO NON PASSANO DAL PONTE. `immagine-prodotto` esiste
+    // perche' il sito non manda il permesso di leggere i suoi byte da
+    // un'altra origine, e ammette SOLO gli indirizzi del sito: una foto
+    // caricata dall'app, che sta nel nostro secchio, veniva rifiutata
+    // con un 400 e il PDF la saltava in silenzio. Misurato il
+    // 02/12/2026: 78 prodotti su 299 nel listino acquisti e 6 su 196 in
+    // quello di vendita — cioe' il difetto c'era da sempre e nessuno lo
+    // sapeva. Il nostro secchio manda `access-control-allow-origin: *`
+    // (provato), quindi i byte si leggono dritti: niente ponte, niente
+    // funzione da pubblicare.
+    const nostra = url.startsWith(`${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/`);
+    const indirizzo = nostra
+      ? url
+      : `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/immagine-prodotto?url=${encodeURIComponent(url)}`;
+    const risposta = await fetch(indirizzo, nostra ? {} : { headers: { apikey: import.meta.env.VITE_SUPABASE_ANON_KEY } });
     if (!risposta.ok) return null;
     const blob = await risposta.blob();
 

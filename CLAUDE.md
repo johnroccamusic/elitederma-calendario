@@ -1742,6 +1742,42 @@ listino che le scrive tutte uguali si legge come tradotto male.
 pagina, e la pagina se li prende quando si apre. Un lavoro notturno in
 più sarebbe una cosa da sorvegliare per niente.
 
+**LE FOTO NOSTRE NON PASSAVANO DAL PONTE, e mancavano da sempre**
+(02/12/2026 sera, il titolare su una riga senza immagine: «perché qui
+manca l'immagine? sul listino c'è»). `immagine-prodotto` è la edge
+function che fa da ponte perché il sito non manda il permesso di leggere
+i suoi byte da un'altra origine, e ammette **solo** gli indirizzi del
+sito (`elitederma.shop/wp-content/uploads/`): una foto **caricata
+dall'app**, che sta nel nostro secchio, veniva rifiutata con un 400 e il
+PDF la saltava **in silenzio**.
+
+| | dal sito | **dal nostro secchio** | senza foto |
+|---|---|---|---|
+| listino acquisti (299) | 190 | **78** | 31 |
+| listino di vendita (196) | 189 | **6** | 1 |
+
+Quindi **non era un difetto del listino acquisti**: sei foto mancavano
+anche al listino rivenditori, da sempre. Il nostro secchio manda
+`access-control-allow-origin: *` (provato), quindi per le nostre foto il
+browser legge i byte **dritti**: niente ponte, e **nessuna funzione da
+pubblicare**. Quelle del sito continuano a passare di là, perché senza
+non si potrebbero leggere.
+
+**E i 31 prodotti senza foto la pagina li conta e li nomina**: la loro
+riga esce con un quadrato vuoto, ed è esattamente quello che si legge
+come un guasto. Dirlo è l'unico modo di non far cercare un difetto che
+non c'è.
+
+**E I 103 NOMI MAI TRADOTTI** erano la mia omissione del pomeriggio:
+allargando il listino da 196 a 299 prodotti, i 103 entrati non erano mai
+passati dalla traduzione — avevo misurato «196 su 196», che era vero del
+*vecchio* elenco. Tradotti con la regola di sempre (si traduce quello che
+descrive, si lascia quello che nomina: Proomix, Exelash, Tekna,
+Swarovski, Johnson's restano), e segnati `nome_tradotto_il`, quindi la
+pagina li conta fra quelli **da rileggere**. Adesso **299 su 299**, e il
+font copre i **331 caratteri** ora in uso con **zero** senza glifo
+(misurato, non dato per buono).
+
 **IL CINESE NEL PDF HA BISOGNO DI UN FONT, e senza non esce.** I font di
 serie di pdf-lib sono **WinAnsi**: un carattere cinese disegnato con loro
 `soloWinAnsi` lo butta via **in silenzio** — che su un foglio «trilingue»
@@ -1992,7 +2028,7 @@ Migrazioni `20261202180000` (il secchio del font), `20261202190000` (i
 nomi tradotti), `20261202200000` (la vista degli acquisti) e
 `20261202210000` (il controllo 26) — rollback dentro ognuna, nessun dato
 toccato tranne le traduzioni. Prove in
-`prove/listino-acquisti.test.jsx` (82): le regole e i loro bordi, la
+`prove/listino-acquisti.test.jsx` (84): le regole e i loro bordi, la
 pagina **montata e le due spunte premute davvero** (compreso il controllo
 che scrivano nella chiave giusta e non in quella dell'altro listino), e
 il **PDF generato per davvero** — con le esclusioni, con un logo
