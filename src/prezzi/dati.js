@@ -92,6 +92,25 @@ export async function salvaEscluseAcquisti(chiave, valori) {
   if (error) throw error;
 }
 
+// Un'impostazione qualunque della cassetta condivisa, letta e scritta per
+// chiave: la usano i cambi e la percentuale della spedizione del listino
+// acquisti. `.select` perche' un upsert senza select dice «va bene»
+// anche a zero righe, e qui zero righe vuol dire un cambio che si crede
+// salvato e torna com'era alla prossima apertura.
+export async function leggiImpostazione(chiave, seManca = null) {
+  const { data, error } = await supabase.from("impostazioni_layout_tabelle")
+    .select("valore").eq("chiave", chiave).maybeSingle();
+  if (error || !data) return seManca;
+  return data.valore;
+}
+
+export async function salvaImpostazione(chiave, valore) {
+  const { error } = await supabase.from("impostazioni_layout_tabelle")
+    .upsert({ chiave, valore, aggiornato_il: new Date().toISOString() }, { onConflict: "chiave" })
+    .select("chiave");
+  if (error) throw error;
+}
+
 // I blocchi, nell'ordine del menu del sito. Il numero combacia con
 // `blocco_ordine` della view: se cambia là, cambia qui.
 export const BLOCCHI = [

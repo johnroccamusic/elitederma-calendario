@@ -1,33 +1,42 @@
-// IL LISTINO ACQUISTI in PDF, formato A4.
+// IL LISTINO ACQUISTI in PDF, formato A4, in TRE LINGUE e TRE MONETE.
 //
-// Un foglio per ordinare e per confrontare i fornitori: foto, nome del
-// prodotto e prezzo di acquisto, divisi per reparto nell'ordine del menu
-// del sito.
+// Il titolare, il 02/12/2026: «un listino con immagini nome del prodotto
+// e prezzo di acquisto di ogni prodotto, divisi per categorie»; poi «fai
+// il listino bilingua italiano e inglese e cinese, e fai gli importi in
+// euro, dollari e yuan cinesi»; poi «un altro flag vicino a ciascun
+// prodotto che cliccato decurta dal prezzo di acquisto il 30% che è il
+// prezzo della spedizione».
 //
-// LE FOTO SONO GRANDI IL DOPPIO, chiesto dal titolare il 02/12/2026: il
-// listino rivenditore le ha in un quadrato da 30 punti, qui da 60. Non è
-// un vezzo — questo foglio si guarda per riconoscere un prodotto che si
-// ha in mano o in uno scatolone, mentre l'altro si legge per il prezzo.
-// E non basta ingrandire il quadrato: le foto vanno anche SCARICATE più
-// grandi (240 px invece di 120), o dentro il doppio dello spazio si
-// vedono sgranate.
+// LE FOTO SONO GRANDI IL DOPPIO: il listino rivenditore le ha in un
+// quadrato da 30 punti, qui da 60. E non basta ingrandire il quadrato —
+// le foto vanno anche SCARICATE più grandi (240 px invece di 120), o
+// dentro il doppio dello spazio si vedono sgranate.
 //
-// Quello che NON va in questo file è il conto: il costo di un kit è la
-// somma della sua distinta e lo fa il database (`v_prezzi_listini`). Qui
-// si legge e si impagina.
+// IL CINESE HA BISOGNO DI UN FONT, e questa è la cosa da sapere prima di
+// tutte: le Helvetica di pdf-lib sono WinAnsi, e un carattere cinese
+// disegnato con loro non esce — `soloWinAnsi` lo butta via in silenzio,
+// che è il peggio possibile su un foglio «trilingue». Quindi il cinese si
+// disegna SOLO con un font vero innestato, e senza quel font il listino
+// esce in italiano e inglese DICENDOLO (`cinese: false` nel risultato, e
+// la pagina lo scrive). Mai un foglio che promette tre lingue e ne
+// stampa due.
 import { soloWinAnsi } from "./winansi.js";
 import { caricaLogoTestata, innestaLogo, disegnaTestata, disegnaTestatina } from "./intestazione.js";
 import {
   accorcia, fotoPerPdf, inParallelo, INSIEME, caricaPdfLibLocale, datiSocieta,
 } from "./listinoPdf.js";
-import { repartiDelListinoAcquisti, righeDelPdfAcquisti, totaleACosto, repartoDi } from "./listinoAcquisti.js";
+import {
+  repartiDelListinoAcquisti, righeDelPdfAcquisti, totaleACosto, repartoDi,
+  prezzoDaStampare, SPEDIZIONE_PCT_DEFAULT,
+} from "./listinoAcquisti.js";
+import { PAROLE, repartoTradotto, moneteDisponibili, importo, scriviImporto, cambiValidi } from "./listinoAcquistiLingue.js";
 
 const A4 = { larghezza: 595.28, altezza: 841.89 };
 const MARGINE = 34;
 // IL DOPPIO DEL SOLITO: il listino rivenditore ha LATO_FOTO = 30.
 export const LATO_FOTO = 60;
 const LATO_FOTO_SCARICATA = 240;   // il doppio anche in pixel, o si sgrana
-const ALTEZZA_RIGA = 70;           // deve contenere la foto e respirare
+const ALTEZZA_RIGA = 72;           // deve contenere la foto e tre righe di nome
 
 const NAVY = [0.055, 0.106, 0.200];
 const GRIGIO = [0.42, 0.45, 0.52];
@@ -35,28 +44,76 @@ const RIGA_CHIARA = [0.976, 0.969, 0.953];
 const BORDO = [0.886, 0.867, 0.835];
 const ROSSO = [0.753, 0.224, 0.169];
 
-const euro = (n) => (n == null ? "-" : `${Number(n).toFixed(2).replace(".", ",")}`);
+// DOVE STA IL FONT CINESE. Due strade, provate in quest'ordine, così va
+// bene sia tenerlo nel repo sia caricarlo una volta da Setting senza
+// gonfiare il repository: chi lo mette in `public/` non deve fare altro.
+export const FONT_CINESE_PUBBLICO = "/font-cinese.ttf";
+export const FONT_CINESE_SECCHIO = "font-pdf";
+export const FONT_CINESE_FILE = "font-cinese.ttf";
+
+/**
+ * I byte del font cinese, o `null` se non c'è.
+ *
+ * Non lancia mai: un font che non arriva non deve fermare il listino,
+ * deve togliergli una lingua e farlo dire.
+ */
+export async function caricaFontCinese(supabase) {
+  try {
+    const r = await fetch(FONT_CINESE_PUBBLICO);
+    // un 404 su Vercel torna la pagina index.html, non un errore: si
+    // guarda che siano davvero byte di font e non dell'HTML
+    if (r.ok) {
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      if (sembraUnFont(bytes)) return bytes;
+    }
+  } catch { /* si prova il secchio */ }
+  if (!supabase) return null;
+  try {
+    const { data } = await supabase.storage.from(FONT_CINESE_SECCHIO).download(FONT_CINESE_FILE);
+    if (!data) return null;
+    const bytes = new Uint8Array(await data.arrayBuffer());
+    return sembraUnFont(bytes) ? bytes : null;
+  } catch { return null; }
+}
+
+// La firma dei formati che fontkit sa leggere: TrueType (0x00010000),
+// 'true', 'ttcf' e OpenType/CFF ('OTTO'). Senza questo controllo una
+// pagina HTML scambiata per font fa esplodere `embedFont` a metà
+// documento, e il listino non esce affatto.
+export function sembraUnFont(bytes) {
+  if (!bytes || bytes.length < 4) return false;
+  const q = [bytes[0], bytes[1], bytes[2], bytes[3]];
+  const tag = String.fromCharCode(...q);
+  if (tag === "OTTO" || tag === "true" || tag === "ttcf") return true;
+  return q[0] === 0x00 && q[1] === 0x01 && q[2] === 0x00 && q[3] === 0x00;
+}
 
 /**
  * Il listino acquisti in PDF.
  *
- * `escluse` sono le due liste delle spunte: i reparti e i prodotti che
- * restano fuori. Il filtro NON si rifà qui — passa da
+ * Il filtro delle esclusioni NON si rifà qui: passa da
  * `righeDelPdfAcquisti`, la stessa funzione che conta le righe scritte in
- * pagina e che accende il tasto: due filtri vorrebbero dire un numero
- * promesso e un foglio diverso.
+ * pagina e che accende il tasto. Lo stesso per il prezzo, che passa da
+ * `prezzoDaStampare`: due conti vorrebbero dire un numero promesso e un
+ * foglio diverso.
  */
 export async function creaListinoAcquistiPdf(righe, {
   getPdfLib, onAvanzamento, escluse,
-  // `righeSocieta` e `logo` si possono passare gia' pronti, come nel
-  // listino rivenditori: chi ha gia' letto quei due non li rilegge, e il
-  // banco di prova puo' fare un PDF vero senza rete.
-  righeSocieta: righeSocietaDate, logo: logoDato,
+  senzaSpedizione = [], spedizionePct = SPEDIZIONE_PCT_DEFAULT,
+  cambi = null,
+  // `righeSocieta`, `logo` e `fontCinese` si possono passare già pronti:
+  // chi li ha già letti non li rilegge, e il banco di prova può fare un
+  // PDF vero senza rete.
+  righeSocieta: righeSocietaDate, logo: logoDato, fontCinese: fontCineseDato,
 } = {}) {
-  const { PDFDocument, StandardFonts, rgb } = await (getPdfLib || caricaPdfLibLocale)();
+  const pdfLib = await (getPdfLib || caricaPdfLibLocale)();
+  const { PDFDocument, StandardFonts, rgb, fontkit } = pdfLib;
   const dentro = righeDelPdfAcquisti(righe, escluse);
+  const opzioniPrezzo = { senzaSpedizione: new Set(senzaSpedizione), spedizionePct };
   const reparti = repartiDelListinoAcquisti(dentro);
   const quanti = dentro.length;
+  const monete = moneteDisponibili(cambi);
+  const c = cambiValidi(cambi);
 
   const righeSocieta = righeSocietaDate ?? await datiSocieta();
   const bytesLogo = logoDato !== undefined ? logoDato : await caricaLogoTestata();
@@ -69,66 +126,111 @@ export async function creaListinoAcquistiPdf(righe, {
   });
 
   const pdf = await PDFDocument.create();
-  pdf.setTitle("Listino acquisti Elitederma");
+  pdf.setTitle("Listino acquisti Elitederma - Purchase price list");
   const normale = await pdf.embedFont(StandardFonts.Helvetica);
   const grassetto = await pdf.embedFont(StandardFonts.HelveticaBold);
   const serif = await pdf.embedFont(StandardFonts.TimesRoman);
   const serifGrassetto = await pdf.embedFont(StandardFonts.TimesRomanBold);
-  const colore = (c) => rgb(c[0], c[1], c[2]);
+  const colore = (c2) => rgb(c2[0], c2[1], c2[2]);
   const logo = await innestaLogo(pdf, bytesLogo);
   const caratteri = { normale, grassetto, serif, serifGrassetto };
+
+  // IL FONT CINESE, innestato in SOTTOINSIEME: un font CJK intero pesa
+  // dieci megabyte e un listino non si manda per email. Con `subset`
+  // dentro il PDF finiscono solo i caratteri usati davvero.
+  let cinese = null;
+  if (fontCineseDato && sembraUnFont(fontCineseDato) && fontkit) {
+    try {
+      pdf.registerFontkit(fontkit);
+      cinese = await pdf.embedFont(fontCineseDato, { subset: true });
+    } catch { cinese = null; }
+  }
 
   const xFoto = MARGINE;
   const xNome = MARGINE + LATO_FOTO + 12;
   const destraPagina = A4.larghezza - MARGINE;
-  const destraPrezzo = destraPagina;
-  const larghezzaNome = destraPrezzo - 90 - xNome;
+  // una colonna per moneta, larghe uguali e allineate a destra: due
+  // prezzi incolonnati si confrontano con l'occhio
+  const LARGA = 78;
+  const colonne = monete.map((m, i) => ({
+    ...m, destra: destraPagina - (monete.length - 1 - i) * LARGA,
+  }));
+  const larghezzaNome = colonne[0].destra - LARGA - xNome;
 
   let pagina = null;
   let y = 0;
   let numeroPagina = 0;
 
-  const scriviDestra = (testo, destra, yRiga, font, dimensione, c) => {
+  const scriviDestra = (testo, destra, yRiga, font, dimensione, col) => {
     const t = soloWinAnsi(testo);
-    pagina.drawText(t, { x: destra - font.widthOfTextAtSize(t, dimensione), y: yRiga, size: dimensione, font, color: colore(c) });
+    pagina.drawText(t, { x: destra - font.widthOfTextAtSize(t, dimensione), y: yRiga, size: dimensione, font, color: colore(col) });
+  };
+  // IL CINESE NON PASSA DA `soloWinAnsi`, o sparirebbe: si disegna col
+  // font innestato, e se il font non c'è non si disegna affatto.
+  const scriviCinese = (testo, x, yRiga, dimensione, col) => {
+    if (!cinese || !testo) return false;
+    try {
+      pagina.drawText(String(testo), { x, y: yRiga, size: dimensione, font: cinese, color: colore(col) });
+      return true;
+    } catch { return false; }
+  };
+  const scriviCineseDestra = (testo, destra, yRiga, dimensione, col) => {
+    if (!cinese || !testo) return false;
+    try {
+      const t = String(testo);
+      pagina.drawText(t, { x: destra - cinese.widthOfTextAtSize(t, dimensione), y: yRiga, size: dimensione, font: cinese, color: colore(col) });
+      return true;
+    } catch { return false; }
   };
 
-  // LA TESTATA È QUELLA DI SEMPRE (`intestazione.js`): è la carta
-  // intestata della società, e un secondo disegno dello stesso marchio si
-  // scosterebbe al primo ritocco.
   function nuovaPagina() {
     pagina = pdf.addPage([A4.larghezza, A4.altezza]);
     numeroPagina += 1;
     y = A4.altezza - MARGINE;
     const data = new Date().toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric", timeZone: "Europe/Rome" });
     const comune = {
-      logo, titolo: "Listino acquisti", data, margine: MARGINE,
+      logo, titolo: `${PAROLE.titolo.it} / ${PAROLE.titolo.en}`, data, margine: MARGINE,
       destra: destraPagina, font: caratteri, colore, y,
     };
     y = numeroPagina === 1 ? disegnaTestata(pagina, comune) : disegnaTestatina(pagina, comune);
     intestazioneColonne();
   }
 
+  // LE INTESTAZIONI IMPILATE, una lingua per riga: italiano, inglese e —
+  // se il font c'è — cinese. Non si scegli la lingua: questo foglio lo
+  // legge il fornitore e lo legge chi sta di qua, e rigenerarlo per ogni
+  // lettore vorrebbe dire due fogli che un giorno non coincidono.
   function intestazioneColonne() {
-    pagina.drawText("PRODOTTO", { x: xNome, y: y - 16, size: 7.5, font: grassetto, color: colore(GRIGIO) });
-    scriviDestra("PREZZO DI ACQUISTO", destraPrezzo, y - 16, grassetto, 7.5, GRIGIO);
-    pagina.drawLine({ start: { x: MARGINE, y: y - 23 }, end: { x: destraPagina, y: y - 23 }, thickness: 0.8, color: colore(BORDO) });
-    y -= 31;
+    pagina.drawText(PAROLE.prodotto.it.toUpperCase(), { x: xNome, y: y - 6, size: 7.5, font: grassetto, color: colore(GRIGIO) });
+    pagina.drawText(soloWinAnsi(PAROLE.prodotto.en), { x: xNome, y: y - 15, size: 7, font: normale, color: colore(GRIGIO) });
+    scriviCinese(PAROLE.prodotto.zh, xNome, y - 25, 7.5, GRIGIO);
+    scriviDestra(PAROLE.prezzo.it.toUpperCase(), colonne[colonne.length - 1].destra, y - 6, grassetto, 7.5, GRIGIO);
+    scriviDestra(PAROLE.prezzo.en, colonne[colonne.length - 1].destra, y - 15, normale, 7, GRIGIO);
+    scriviCineseDestra(PAROLE.prezzo.zh, colonne[colonne.length - 1].destra, y - 25, 7.5, GRIGIO);
+    // il codice della moneta sopra la sua colonna: è quello che si cerca
+    colonne.forEach((col) => scriviDestra(col.codice, col.destra, y - 35, grassetto, 7.5, NAVY));
+    pagina.drawLine({ start: { x: MARGINE, y: y - 42 }, end: { x: destraPagina, y: y - 42 }, thickness: 0.8, color: colore(BORDO) });
+    y -= 50;
   }
 
   function spazio(quanto) {
-    if (y - quanto < MARGINE + 24) nuovaPagina();
+    if (y - quanto < MARGINE + 30) nuovaPagina();
   }
 
   nuovaPagina();
 
   for (const reparto of reparti) {
-    // il titolo di un reparto non resta mai solo in fondo alla pagina
-    spazio(28 + ALTEZZA_RIGA);
-    pagina.drawRectangle({ x: MARGINE, y: y - 18, width: destraPagina - MARGINE, height: 20, color: colore(NAVY) });
-    pagina.drawText(soloWinAnsi(reparto.nome), { x: MARGINE + 8, y: y - 12, size: 9.5, font: grassetto, color: rgb(1, 1, 1) });
-    scriviDestra(`${reparto.righe.length} prodotti`, destraPagina - 8, y - 12, normale, 8, [1, 1, 1]);
-    y -= 28;
+    spazio(30 + ALTEZZA_RIGA);
+    const t = repartoTradotto(reparto.nome);
+    pagina.drawRectangle({ x: MARGINE, y: y - 20, width: destraPagina - MARGINE, height: 22, color: colore(NAVY) });
+    pagina.drawText(soloWinAnsi(`${t.it}  ·  ${t.en}`), { x: MARGINE + 8, y: y - 13, size: 9.5, font: grassetto, color: rgb(1, 1, 1) });
+    // il nome cinese del reparto dopo quelli latini, sulla stessa banda
+    if (cinese) {
+      const largo = grassetto.widthOfTextAtSize(soloWinAnsi(`${t.it}  ·  ${t.en}`), 9.5);
+      scriviCinese(`  ·  ${t.zh}`, MARGINE + 8 + largo, y - 13, 9.5, [1, 1, 1]);
+    }
+    scriviDestra(`${reparto.righe.length} ${PAROLE.prodotti.en}`, destraPagina - 8, y - 13, normale, 8, [1, 1, 1]);
+    y -= 30;
 
     let dispari = false;
     for (const p of reparto.righe) {
@@ -146,41 +248,91 @@ export async function creaListinoAcquistiPdf(righe, {
           const w = immagine.width * scala, h = immagine.height * scala;
           pagina.drawImage(immagine, {
             x: xFoto + (LATO_FOTO - w) / 2,
-            y: y - ALTEZZA_RIGA + 12 + (LATO_FOTO - h) / 2,
+            y: y - ALTEZZA_RIGA + 14 + (LATO_FOTO - h) / 2,
             width: w, height: h,
           });
         } catch { /* una foto che pdf-lib rifiuta lascia il posto vuoto */ }
       }
 
-      // il nome a metà dell'altezza della foto, non in cima: con un
-      // quadrato da 60 punti un nome appoggiato al bordo alto si legge
-      // come l'etichetta della riga di sopra
-      const yTesto = y - ALTEZZA_RIGA / 2 - 2;
+      // IL NOME DEL PRODOTTO NON SI TRADUCE DA SOLO, e oggi non lo
+      // traduce nessuno: in anagrafica c'è un nome solo. Tradurne
+      // centonovantasei su un foglio che va a un fornitore vorrebbe dire
+      // scrivere al posto di chi vende — e metà di quei nomi sono marchi
+      // («Arizona», «Gold Master 1RL») che non si traducono affatto.
+      //
+      // `nome_en` e `nome_zh` sono il POSTO in cui quelle traduzioni
+      // compariranno il giorno che esisteranno: oggi non arrivano, e
+      // allora si stampa il nome italiano, che è il nome del prodotto.
+      // È voluto che siano queste quattro righe e non una colonna vuota
+      // in `prodotti_shop`: una colonna che sembra viva e non lo è è
+      // peggio di una che manca.
+      let yTesto = y - 22;
       pagina.drawText(accorcia(p.nome, normale, 10, larghezzaNome), { x: xNome, y: yTesto, size: 10, font: normale, color: colore(NAVY) });
-      if (p.tipo === "bundle") {
-        pagina.drawText(soloWinAnsi("kit · costo dalla distinta"), { x: xNome, y: yTesto - 11, size: 7.5, font: normale, color: colore(GRIGIO) });
+      if (p.nome_en) {
+        yTesto -= 11;
+        pagina.drawText(accorcia(p.nome_en, normale, 8.5, larghezzaNome), { x: xNome, y: yTesto, size: 8.5, font: normale, color: colore(GRIGIO) });
       }
-      scriviDestra(euro(p.costo_acquisto), destraPrezzo, yTesto, grassetto, 11, NAVY);
+      if (p.nome_zh && cinese) {
+        yTesto -= 11;
+        scriviCinese(p.nome_zh, xNome, yTesto, 9, GRIGIO);
+      }
+      if (p.tipo === "bundle") {
+        yTesto -= 10;
+        pagina.drawText(soloWinAnsi(PAROLE.kit.en), { x: xNome, y: yTesto, size: 7.5, font: normale, color: colore(GRIGIO) });
+      }
+      // LA SPEDIZIONE TOLTA SI DICE SULLA RIGA, non solo nel piede: un
+      // prezzo più basso degli altri senza una parola accanto si legge
+      // come un prezzo diverso, non come lo stesso prezzo senza trasporto.
+      const senza = opzioniPrezzo.senzaSpedizione.has(p.id);
+      if (senza) {
+        yTesto -= 10;
+        pagina.drawText(soloWinAnsi(`${PAROLE.senzaSpedizione.it} / ${PAROLE.senzaSpedizione.en} (-${String(spedizionePct).replace(".", ",")}%)`), {
+          x: xNome, y: yTesto, size: 7.5, font: grassetto, color: colore(ROSSO),
+        });
+        if (cinese) scriviCinese(PAROLE.senzaSpedizione.zh, xNome + 170, yTesto, 7.5, ROSSO);
+      }
+
+      const inEuro = prezzoDaStampare(p, opzioniPrezzo);
+      const yPrezzo = y - 22;
+      colonne.forEach((col, i) => {
+        const v = col.codice === "EUR" ? inEuro : importo(inEuro, col);
+        scriviDestra(scriviImporto(v, col.codice), col.destra, yPrezzo, i === 0 ? grassetto : normale, i === 0 ? 11 : 9.5, i === 0 ? NAVY : GRIGIO);
+      });
 
       y -= ALTEZZA_RIGA;
     }
     y -= 6;
   }
 
-  // QUESTO FOGLIO PORTA I COSTI D'ACQUISTO, e va scritto su ogni pagina.
-  // Il listino rivenditore esiste apposta per non farli uscire mai — una
-  // pagina staccata da questa pila, senza una riga che dica cos'è, è
-  // indistinguibile da un listino da consegnare.
+  // IL PIEDE, su ogni pagina: chi siamo, che è un documento interno (in
+  // tre lingue, perché il foglio va a un fornitore che l'italiano non lo
+  // legge) e il cambio con la SUA DATA — un prezzo convertito con un
+  // cambio di tre mesi fa è un prezzo sbagliato, e l'unica difesa è
+  // scrivere di quando è.
   const data = new Date().toLocaleDateString("it-IT", { timeZone: "Europe/Rome" });
   const rigaSocieta = righeSocieta.length ? righeSocieta.join("  ·  ") : "Elitederma";
+  const rigaCambio = colonne.length > 1
+    ? `1 EUR = ${colonne.filter((col) => col.codice !== "EUR").map((col) => `${scriviImporto(col.cambio, col.codice)} ${col.codice}`).join("  ·  ")}`
+      + (c.data ? `  (${PAROLE.cambio.it} ${c.data})` : "")
+    : "";
   pdf.getPages().forEach((pg, i) => {
-    pg.drawLine({ start: { x: MARGINE, y: 34 }, end: { x: destraPagina, y: 34 }, thickness: 0.6, color: colore(BORDO) });
-    pg.drawText(soloWinAnsi(rigaSocieta), { x: MARGINE, y: 24, size: 7, font: normale, color: colore(GRIGIO) });
-    pg.drawText(soloWinAnsi(`DOCUMENTO INTERNO · prezzi di acquisto · Listino acquisti del ${data}`), {
-      x: MARGINE, y: 15, size: 7, font: grassetto, color: colore(ROSSO),
+    pg.drawLine({ start: { x: MARGINE, y: 42 }, end: { x: destraPagina, y: 42 }, thickness: 0.6, color: colore(BORDO) });
+    pg.drawText(soloWinAnsi(rigaSocieta), { x: MARGINE, y: 32, size: 7, font: normale, color: colore(GRIGIO) });
+    pg.drawText(soloWinAnsi(`${PAROLE.interno.it} / ${PAROLE.interno.en} · ${data}`), {
+      x: MARGINE, y: 23, size: 7, font: grassetto, color: colore(ROSSO),
     });
+    if (cinese) {
+      try {
+        pg.drawText(PAROLE.interno.zh, { x: MARGINE, y: 13, size: 7.5, font: cinese, color: colore(ROSSO) });
+      } catch { /* niente: il resto del piede c'è */ }
+    }
+    if (rigaCambio) {
+      pg.drawText(soloWinAnsi(rigaCambio), {
+        x: destraPagina - normale.widthOfTextAtSize(soloWinAnsi(rigaCambio), 7) , y: 32, size: 7, font: normale, color: colore(GRIGIO),
+      });
+    }
     const n = `${i + 1} / ${pdf.getPageCount()}`;
-    pg.drawText(n, { x: destraPrezzo - grassetto.widthOfTextAtSize(n, 8), y: 15, size: 8, font: grassetto, color: colore(NAVY) });
+    pg.drawText(n, { x: destraPagina - grassetto.widthOfTextAtSize(n, 8), y: 23, size: 8, font: grassetto, color: colore(NAVY) });
   });
 
   return {
@@ -188,8 +340,11 @@ export async function creaListinoAcquistiPdf(righe, {
     prodotti: quanti,
     pagine: pdf.getPageCount(),
     reparti: reparti.length,
-    totale: totaleACosto(dentro),
-    // a chi chiama serve sapere cosa è rimasto fuori, per dirlo
+    totale: totaleACosto(dentro, opzioniPrezzo),
+    monete: colonne.map((col) => col.codice),
+    // se il cinese è uscito davvero: la pagina lo dice invece di far
+    // credere che il foglio sia in tre lingue
+    cinese: !!cinese,
     fuori: (righe || []).length - quanti,
   };
 }

@@ -1651,9 +1651,85 @@ che si sta stampando. A zero righe si spegne e lo dice. La ricerca filtra
 quello che si vede e **non** quello che entra nel foglio, e la riga lo
 scrive.
 
-Nessuna migrazione: la pagina legge, e le due esclusioni stanno nella
-cassetta delle impostazioni condivise. Prove in
-`prove/listino-acquisti.test.jsx` (25): le regole e i loro bordi, la
+**E LO STESSO GIORNO È DIVENTATO TRILINGUE, IN TRE MONETE, CON LA
+SPEDIZIONE DA TOGLIERE.** Il titolare: «fai il listino bilingua italiano
+e inglese e cinese, e fai gli importi in euro, dollari e yuan cinesi. Fammi
+un altro flag vicino a ciascun prodotto che cliccato decurta dal prezzo di
+acquisto il 30% che è il prezzo della spedizione».
+
+**Le tre lingue si leggono INSIEME, impilate, e non si sceglie quale:**
+questo foglio lo legge il fornitore e lo legge chi sta di qua, e
+rigenerarlo per ogni lettore vorrebbe dire due fogli che un giorno non
+coincidono. Titolo, intestazioni, reparti e piede in italiano, inglese e
+cinese (`listinoAcquistiLingue.js`); un reparto che non è nel dizionario
+resta in italiano — è meglio di un buco, e si vede, quindi si aggiunge.
+
+**IL NOME DEL PRODOTTO NON SI TRADUCE, ed è una cosa da sapere.** In
+anagrafica c'è un nome solo. Tradurne centonovantasei su un foglio che va
+a un fornitore vorrebbe dire scrivere al posto di chi vende, e metà di
+quei nomi sono marchi («Arizona», «Gold Master 1RL») che non si traducono
+affatto. Il PDF ha **il posto** dove quelle traduzioni compariranno
+(`nome_en`, `nome_zh`): quattro righe e nessuna colonna nuova in
+`prodotti_shop`, perché una colonna che sembra viva e non lo è è peggio
+di una che manca.
+
+**IL CAMBIO NON SI INVENTA.** I due cambi (1 € → USD, 1 € → CNY) si
+scrivono in pagina e nascono **vuoti**: un cambio scritto da me sarebbe un
+prezzo falso su un foglio che va a un fornitore, e nessuno lo metterebbe
+in dubbio perché l'ha scritto l'app. Senza, il listino esce **solo in
+euro** e lo dice. **La data la scrive il salvataggio**, non chi batte, e
+finisce sul PDF: un cambio con una data messa a mano può dire «oggi» su un
+numero di tre mesi fa. Virgola per euro e yuan, punto per il dollaro — un
+listino che le scrive tutte uguali si legge come tradotto male.
+
+**IL CINESE NEL PDF HA BISOGNO DI UN FONT, e senza non esce.** I font di
+serie di pdf-lib sono **WinAnsi**: un carattere cinese disegnato con loro
+`soloWinAnsi` lo butta via **in silenzio** — che su un foglio «trilingue»
+è il peggio possibile. Quindi il cinese si disegna solo con un font vero
+innestato, **in sottoinsieme** (un CJK intero pesa dieci megabyte e un
+listino non si manda per email), e senza quel font il listino esce in
+italiano e inglese **dicendolo**: la pagina lo scrive prima di generare, e
+il risultato porta `cinese: false`. Il font si carica una volta sola dalla
+pagina — va bene **Noto Sans SC** (Google, SIL OFL) — e sta nel secchio
+pubblico `font-pdf` (migrazione `20261202180000`); in alternativa
+`public/font-cinese.ttf`, che il codice prova per primo. **Pubblico in
+lettura** perché il PDF lo compone il browser: dentro non ci sono dati di
+nessuno, è un font. E il file si riconosce **dalla firma dei byte**, non
+dal nome: una pagina HTML scambiata per font fa esplodere `embedFont` a
+metà documento, e il listino non esce affatto.
+
+**LA SPUNTA DELLA SPEDIZIONE, letta alla lettera:** `costo × 0,70`, cioè
+su 10,00 si stampa **7,00**. C'è un'altra lettura possibile e va saputa
+perché sono soldi — se quel 30% fosse un ricarico **già dentro** il
+prezzo, toglierlo vorrebbe dire `costo / 1,30` = **7,69**, settantanove
+centesimi per pezzo di differenza. Vale la prima perché è quello che dice
+la frase, e il giorno che si scopre che era l'altra si cambia in un punto
+solo. **La percentuale si cambia dalla pagina** (non è un 30 battuto nel
+codice, che sarebbe una soglia che non si può cambiare senza pubblicare), e
+una percentuale storta — zero, negativa, oltre cento — **vale il prezzo
+pieno**: meglio il pieno che uno negativo o inventato.
+
+**La spunta sta accanto al PREZZO e non accanto all'altra**: due spunte
+vicine che fanno cose opposte — una toglie il prodotto, l'altra gli cambia
+il prezzo — si premono per sbaglio una per l'altra. Sulla riga il prezzo
+pieno resta **barrato** accanto a quello nuovo, e nel PDF la riga porta
+«senza spedizione / shipping excluded / 不含运费 (-30%)»: un prezzo più
+basso degli altri senza una parola accanto si legge come un altro prezzo,
+non come lo stesso senza trasporto.
+
+**E il totale è la somma del FOGLIO, non del costo pieno:** scende con le
+spunte. Due numeri diversi — uno in pagina, uno nel PDF — sarebbero il
+difetto da cui viene tutta questa pagina.
+
+**Un difetto trovato dal banco di prova:** `importo(null, moneta)`
+tornava **zero** invece di niente, perché `Number(null)` fa zero e non
+«non lo so». Un prodotto senza prezzo sarebbe uscito a «$ 0.00» invece che
+col trattino — e zero su un listino acquisti si legge come «ve lo
+regaliamo».
+
+Migrazione `20261202180000_il_font_cinese_del_listino_acquisti.sql` (il
+solo secchio del font, rollback dentro; nessun dato toccato). Prove in
+`prove/listino-acquisti.test.jsx` (52): le regole e i loro bordi, la
 pagina **montata e le due spunte premute davvero** (compreso il controllo
 che scrivano nella chiave giusta e non in quella dell'altro listino), e
 il **PDF generato per davvero** — con le esclusioni, con un logo

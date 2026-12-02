@@ -1,0 +1,132 @@
+// IL LISTINO ACQUISTI IN TRE LINGUE E TRE MONETE. 02/12/2026.
+//
+// Il titolare: «fai il listino bilingua italiano e inglese e cinese, e fai
+// gli importi in euro, dollari e Huan cinesi».
+//
+// QUI DENTRO NON C'È NESSUN NOME DI PRODOTTO, ed è il punto: si traduce
+// la CORNICE — titoli, intestazioni di colonna, nomi dei reparti, il
+// piede — non il catalogo. Il nome di un prodotto è un dato, sta in
+// anagrafica, e inventarne la traduzione vorrebbe dire scrivere al posto
+// di chi vende (vedi `nome_en` / `nome_zh` in `prodotti_shop`: vuoti
+// finché non li riempie una persona).
+//
+// Le tre lingue si leggono INSIEME, impilate, e non si scegli quale: è un
+// listino che va a un fornitore cinese e lo legge anche chi sta di qua,
+// quindi deve essere leggibile da tutti e due senza rigenerarlo.
+
+export const LINGUE = ["it", "en", "zh"];
+
+// Le parole del listino. Ogni voce ha le tre lingue, e il cinese è
+// semplificato (mandarino continentale), che è quello dei fornitori.
+export const PAROLE = {
+  titolo:        { it: "Listino acquisti",      en: "Purchase price list", zh: "采购价目表" },
+  prodotto:      { it: "Prodotto",              en: "Product",             zh: "产品" },
+  prezzo:        { it: "Prezzo di acquisto",    en: "Purchase price",      zh: "采购价" },
+  senzaSpedizione: { it: "senza spedizione",    en: "shipping excluded",   zh: "不含运费" },
+  prodotti:      { it: "prodotti",              en: "products",            zh: "产品" },
+  kit:           { it: "kit · costo dalla distinta", en: "kit · cost from bill of materials", zh: "套装 · 按清单计价" },
+  interno:       { it: "DOCUMENTO INTERNO · prezzi di acquisto",
+                   en: "INTERNAL DOCUMENT · purchase prices",
+                   zh: "内部文件 · 采购价格" },
+  cambio:        { it: "Cambio del",            en: "Exchange rate of",    zh: "汇率日期" },
+  del:           { it: "del",                   en: "of",                  zh: "日期" },
+};
+
+// I REPARTI, tradotti. Le chiavi sono i nomi italiani che stanno in
+// `v_prezzi_listini.blocco`: un reparto che non è in questo elenco resta
+// in italiano, che è meglio di un buco — e si vede, quindi si aggiunge.
+export const REPARTI = {
+  "PIGMENTI":            { en: "PIGMENTS",              zh: "色料" },
+  "COLLE DA EXTENSIONS": { en: "LASH EXTENSION GLUES",   zh: "嫁接睫毛胶水" },
+  "DERMOGRAFI":          { en: "PMU MACHINES",           zh: "纹绣机" },
+  "AGHI":                { en: "NEEDLES",                zh: "针头" },
+  "MICROBLADING":        { en: "MICROBLADING",           zh: "半永久飘眉" },
+  "LASH EXTENSION":      { en: "LASH EXTENSION",         zh: "嫁接睫毛" },
+  "LAMINAZIONE":         { en: "LAMINATION",             zh: "睫毛/眉毛烫" },
+  "HENNE":               { en: "HENNA",                  zh: "海娜染膏" },
+  "NEEDLING":            { en: "MICRONEEDLING",          zh: "微针" },
+  "PROGETTAZIONE":       { en: "DESIGN TOOLS",           zh: "设计工具" },
+  "ACCESSORI":           { en: "ACCESSORIES",            zh: "配件" },
+  "WEAR & ACC":          { en: "WEAR & ACCESSORIES",     zh: "服饰与配件" },
+  "ALTRI PRODOTTI":      { en: "OTHER PRODUCTS",         zh: "其他产品" },
+};
+
+/** Il nome di un reparto nelle tre lingue, italiano compreso. */
+export function repartoTradotto(nome) {
+  const t = REPARTI[nome] || {};
+  return { it: nome, en: t.en || nome, zh: t.zh || nome };
+}
+
+// ---------------------------------------------------------------------
+// LE TRE MONETE
+//
+// `EUR` è la moneta in cui i costi sono scritti in anagrafica: le altre
+// due si ricavano da lei con un cambio, e il cambio NON si inventa.
+export const MONETE = [
+  { codice: "EUR", simbolo: "€", nome: { it: "euro", en: "euro", zh: "欧元" } },
+  { codice: "USD", simbolo: "$",      nome: { it: "dollari", en: "US dollars", zh: "美元" } },
+  { codice: "CNY", simbolo: "¥", nome: { it: "yuan cinesi", en: "Chinese yuan", zh: "人民币" } },
+];
+
+export const CHIAVE_CAMBI_ACQUISTI = "listino_acquisti_cambi";
+
+/**
+ * I cambi, come li tiene l'impostazione: quanti dollari e quanti yuan fa
+ * un euro, e IL GIORNO in cui qualcuno li ha scritti.
+ *
+ * Nascono VUOTI, e non è una dimenticanza: un cambio inventato da me
+ * sarebbe un prezzo falso su un foglio che va a un fornitore, e nessuno
+ * lo metterebbe in dubbio perché l'ha scritto l'app. Finché non ci sono,
+ * il listino esce in euro e lo dice.
+ */
+export const CAMBI_VUOTI = { usd: null, cny: null, data: null };
+
+export function cambiValidi(cambi) {
+  const c = cambi || {};
+  return {
+    usd: Number(c.usd) > 0 ? Number(c.usd) : null,
+    cny: Number(c.cny) > 0 ? Number(c.cny) : null,
+    data: c.data || null,
+  };
+}
+
+/** Le monete che si possono davvero stampare, con il loro cambio. */
+export function moneteDisponibili(cambi) {
+  const c = cambiValidi(cambi);
+  return MONETE.filter((m) => m.codice === "EUR"
+    || (m.codice === "USD" && c.usd) || (m.codice === "CNY" && c.cny))
+    .map((m) => ({ ...m, cambio: m.codice === "EUR" ? 1 : (m.codice === "USD" ? c.usd : c.cny) }));
+}
+
+/**
+ * Una cifra in euro convertita e scritta come si scrive in quella moneta.
+ *
+ * Si arrotonda ALLA FINE, sul valore convertito: convertire una cifra già
+ * arrotondata di un'altra moneta farebbe scendere l'errore di riga in
+ * riga, e su un listino di duecento prodotti si vede nel totale.
+ */
+export function importo(euro, moneta) {
+  // `Number(null)` fa ZERO, non «non lo so»: senza questa riga un
+  // prodotto senza prezzo uscirebbe a «$ 0.00» invece che col trattino,
+  // e zero su un listino acquisti si legge come «ve lo regaliamo».
+  if (euro == null || euro === "") return null;
+  const v = Number(euro);
+  if (!Number.isFinite(v)) return null;
+  const cambio = Number(moneta?.cambio);
+  if (!(cambio > 0)) return null;
+  return Math.round(v * cambio * 100) / 100;
+}
+
+// Il separatore decimale è la virgola per euro e yuan, il punto per il
+// dollaro: è come le tre monete si scrivono, e un listino che le scrive
+// tutte alla stessa maniera si legge come tradotto male.
+export function scriviImporto(valore, codice) {
+  if (valore == null) return "-";
+  const fisso = Number(valore).toFixed(2);
+  return codice === "USD" ? fisso : fisso.replace(".", ",");
+}
+
+export function conSimbolo(valore, moneta) {
+  if (valore == null) return "-";
+  return `${moneta.simbolo} ${scriviImporto(valore, moneta.codice)}`;
+}

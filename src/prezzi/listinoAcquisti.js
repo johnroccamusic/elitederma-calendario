@@ -19,6 +19,15 @@ import { BLOCCHI } from "./dati.js";
 // escludere un reparto di là lo toglie anche di qua.
 export const CHIAVE_REPARTI_ESCLUSI_ACQUISTI = "listino_acquisti_reparti_esclusi";
 export const CHIAVE_PRODOTTI_ESCLUSI_ACQUISTI = "listino_acquisti_prodotti_esclusi";
+// LA TERZA SPUNTA: «decurta dal prezzo di acquisto il 30% che e' il
+// prezzo della spedizione» (02/12/2026). Vale per prodotto, come l'ha
+// chiesta lui, e l'elenco tiene gli id.
+export const CHIAVE_SENZA_SPEDIZIONE_ACQUISTI = "listino_acquisti_senza_spedizione";
+// La percentuale sta in un'impostazione e NON scritta qui: un 30 battuto
+// in questo file sarebbe una soglia che non si puo' cambiare senza
+// pubblicare, ed e' la regola di tutte le soglie di questo progetto.
+export const CHIAVE_SPEDIZIONE_PCT_ACQUISTI = "listino_acquisti_spedizione_pct";
+export const SPEDIZIONE_PCT_DEFAULT = 30;
 
 // IL NOME DI UN REPARTO, non il suo numero: è quello che si legge sulla
 // banda, ed è quello che resta leggibile in archivio fra sei mesi. Il
@@ -62,6 +71,35 @@ export function repartiDelListinoAcquisti(righe) {
     }));
 }
 
+/**
+ * IL PREZZO DI UN PRODOTTO, TOLTA LA SPEDIZIONE SE LA SPUNTA E' MESSA.
+ *
+ * Il titolare: «un altro flag vicino a ciascun prodotto che cliccato
+ * decurta dal prezzo di acquisto il 30% che e' il prezzo della
+ * spedizione».
+ *
+ * LETTO ALLA LETTERA: si toglie il 30% DEL prezzo di acquisto, cioe'
+ * `costo x 0,70`. Su un costo di 10,00 fa 7,00.
+ *
+ * C'E' UN'ALTRA LETTURA POSSIBILE e va saputa, perche' sono soldi: se il
+ * 30% fosse un ricarico GIA' DENTRO il prezzo, toglierlo vorrebbe dire
+ * `costo / 1,30`, cioe' 7,69 sugli stessi 10,00 — settantanove centesimi
+ * di differenza per pezzo. Vale la prima perche' e' quello che dice la
+ * frase; il giorno che si scopre che era l'altra, si cambia qui, in un
+ * punto solo.
+ */
+export function prezzoDaStampare(riga, { senzaSpedizione = [], spedizionePct = SPEDIZIONE_PCT_DEFAULT } = {}) {
+  const costo = Number(riga?.costo_acquisto);
+  if (!Number.isFinite(costo) || !(costo > 0)) return null;
+  const fuori = senzaSpedizione instanceof Set ? senzaSpedizione : new Set(senzaSpedizione);
+  if (!fuori.has(riga.id)) return Math.round(costo * 100) / 100;
+  const pct = Number(spedizionePct);
+  // una percentuale non leggibile, o oltre il 100, non si applica: meglio
+  // il prezzo pieno che un prezzo negativo o inventato
+  if (!Number.isFinite(pct) || pct <= 0 || pct >= 100) return Math.round(costo * 100) / 100;
+  return Math.round(costo * (1 - pct / 100) * 100) / 100;
+}
+
 export function haCosto(riga) {
   const c = Number(riga?.costo_acquisto);
   return Number.isFinite(c) && c > 0;
@@ -83,8 +121,15 @@ export function righeDelPdfAcquisti(righe, { reparti = [], prodotti = [] } = {})
     haCosto(r) && !fuoriReparto.has(repartoDi(r)) && !fuoriProdotto.has(r.id));
 }
 
-/** Quanto vale, a costo, quello che sta per essere stampato. */
-export function totaleACosto(righe) {
-  const somma = (righe || []).reduce((s, r) => s + (Number(r.costo_acquisto) || 0), 0);
+/**
+ * Quanto vale quello che sta per essere stampato, AI PREZZI DEL FOGLIO.
+ *
+ * Con le spunte della spedizione messe questo numero scende: e' giusto
+ * cosi' — e' la somma di quello che il foglio dice, non del costo pieno.
+ * Due numeri diversi (uno in pagina, uno nel PDF) sarebbero il difetto
+ * da cui viene tutta questa pagina.
+ */
+export function totaleACosto(righe, opzioni) {
+  const somma = (righe || []).reduce((s, r) => s + (prezzoDaStampare(r, opzioni) || 0), 0);
   return Math.round(somma * 100) / 100;
 }

@@ -20,14 +20,20 @@ import React, { useEffect, useMemo, useState } from "react";
 import { NAVY, CREAM_BORDER, BG, MUTED, GOLD, fontBody, stileTitoloPagina, inputStyle } from "../ui/stile.js";
 import { Button, TastoLivelloPrecedente } from "../ui/base.jsx";
 import {
-  leggiListino, leggiEscluseAcquisti, salvaEscluseAcquisti,
+  leggiListino, leggiEscluseAcquisti, salvaEscluseAcquisti, leggiImpostazione, salvaImpostazione,
 } from "./dati.js";
 import {
   CHIAVE_REPARTI_ESCLUSI_ACQUISTI, CHIAVE_PRODOTTI_ESCLUSI_ACQUISTI,
-  repartiDelListinoAcquisti, righeDelPdfAcquisti, totaleACosto, haCosto, repartoDi,
+  CHIAVE_SENZA_SPEDIZIONE_ACQUISTI, CHIAVE_SPEDIZIONE_PCT_ACQUISTI, SPEDIZIONE_PCT_DEFAULT,
+  repartiDelListinoAcquisti, righeDelPdfAcquisti, totaleACosto, haCosto, repartoDi, prezzoDaStampare,
 } from "./listinoAcquisti.js";
-import { creaListinoAcquistiPdf } from "./listinoAcquistiPdf.js";
+import {
+  PAROLE, repartoTradotto, moneteDisponibili, importo, conSimbolo,
+  CHIAVE_CAMBI_ACQUISTI, CAMBI_VUOTI, cambiValidi,
+} from "./listinoAcquistiLingue.js";
+import { creaListinoAcquistiPdf, caricaFontCinese, FONT_CINESE_SECCHIO, FONT_CINESE_FILE, sembraUnFont } from "./listinoAcquistiPdf.js";
 import { scaricaPdf } from "../file/pdf.js";
+import { supabase } from "../supabase.js";
 
 // LA FOTO È GRANDE IL DOPPIO ANCHE QUI, non solo nel PDF: le altre liste
 // di prodotti dell'app la tengono in un quadrato da 34 (kit, logistica,
@@ -42,6 +48,14 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
   const [errore, setErrore] = useState("");
   const [repartiEsclusi, setRepartiEsclusi] = useState([]);
   const [prodottiEsclusi, setProdottiEsclusi] = useState([]);
+  // LA TERZA SPUNTA: i prodotti a cui si toglie la spedizione.
+  const [senzaSpedizione, setSenzaSpedizione] = useState([]);
+  const [spedizionePct, setSpedizionePct] = useState(SPEDIZIONE_PCT_DEFAULT);
+  const [cambi, setCambi] = useState(CAMBI_VUOTI);
+  const [bozzaCambi, setBozzaCambi] = useState(null);
+  // il font cinese: `null` = non ancora cercato, `false` = non c'e'
+  const [fontCinese, setFontCinese] = useState(null);
+  const [caricandoFont, setCaricandoFont] = useState(false);
   const [cerca, setCerca] = useState("");
   const [generando, setGenerando] = useState(false);
   const [avanzamento, setAvanzamento] = useState(null);
@@ -59,6 +73,14 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
     })();
     leggiEscluseAcquisti(CHIAVE_REPARTI_ESCLUSI_ACQUISTI).then((v) => { if (vivo) setRepartiEsclusi(v.map(String)); });
     leggiEscluseAcquisti(CHIAVE_PRODOTTI_ESCLUSI_ACQUISTI).then((v) => { if (vivo) setProdottiEsclusi(v.map(String)); });
+    leggiEscluseAcquisti(CHIAVE_SENZA_SPEDIZIONE_ACQUISTI).then((v) => { if (vivo) setSenzaSpedizione(v.map(String)); });
+    leggiImpostazione(CHIAVE_SPEDIZIONE_PCT_ACQUISTI, SPEDIZIONE_PCT_DEFAULT)
+      .then((v) => { if (vivo && Number(v) > 0) setSpedizionePct(Number(v)); });
+    leggiImpostazione(CHIAVE_CAMBI_ACQUISTI, CAMBI_VUOTI).then((v) => { if (vivo) setCambi(cambiValidi(v)); });
+    // IL FONT SI CERCA SUBITO, perche' la pagina deve poter dire PRIMA di
+    // generare se il cinese uscira' o no: scoprirlo aprendo il PDF
+    // vorrebbe dire mandarlo a un fornitore e accorgersene dopo.
+    caricaFontCinese(supabase).then((b2) => { if (vivo) setFontCinese(b2 || false); });
     return () => { vivo = false; };
   }, []);
 
@@ -75,6 +97,59 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
     try { await salvaEscluseAcquisti(CHIAVE_PRODOTTI_ESCLUSI_ACQUISTI, nuovi); }
     catch (e) { setErrore(`Non sono riuscito a salvare l'esclusione: ${e?.message || e}`); }
   }
+  async function cambiaSpedizione(nuovi) {
+    setSenzaSpedizione(nuovi); setEsito("");
+    try { await salvaEscluseAcquisti(CHIAVE_SENZA_SPEDIZIONE_ACQUISTI, nuovi); }
+    catch (e) { setErrore(`Non sono riuscito a salvare la spedizione: ${e?.message || e}`); }
+  }
+  async function salvaPercentuale(valore) {
+    const n = Number(String(valore).replace(",", "."));
+    if (!Number.isFinite(n) || n <= 0 || n >= 100) {
+      setErrore("La percentuale della spedizione dev'essere fra 0 e 100.");
+      return;
+    }
+    setSpedizionePct(n); setErrore(""); setEsito("");
+    try { await salvaImpostazione(CHIAVE_SPEDIZIONE_PCT_ACQUISTI, n); }
+    catch (e) { setErrore(`Non sono riuscito a salvare la percentuale: ${e?.message || e}`); }
+  }
+  // I CAMBI SI SALVANO CON LA LORO DATA, e la data la scrive il
+  // salvataggio e non chi batte: un cambio con una data messa a mano
+  // puo' dire «oggi» su un numero di tre mesi fa, ed e' l'unica cosa che
+  // difende da un prezzo convertito col cambio sbagliato.
+  async function salvaCambi(usd, cny) {
+    const n = (x) => {
+      const v = Number(String(x ?? "").replace(",", "."));
+      return Number.isFinite(v) && v > 0 ? v : null;
+    };
+    const nuovo = { usd: n(usd), cny: n(cny), data: new Date().toLocaleDateString("it-IT", { timeZone: "Europe/Rome" }) };
+    if (!nuovo.usd && !nuovo.cny) nuovo.data = null;
+    setCambi(nuovo); setBozzaCambi(null); setErrore(""); setEsito("");
+    try { await salvaImpostazione(CHIAVE_CAMBI_ACQUISTI, nuovo); }
+    catch (e) { setErrore(`Non sono riuscito a salvare i cambi: ${e?.message || e}`); }
+  }
+  // IL FONT SI CARICA UNA VOLTA SOLA. Si controlla che sia davvero un
+  // font prima di mandarlo su: un file sbagliato farebbe fallire
+  // `embedFont` a meta' documento, e il listino non uscirebbe affatto.
+  async function caricaIlFont(file) {
+    if (!file) return;
+    setCaricandoFont(true); setErrore(""); setEsito("");
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!sembraUnFont(bytes)) {
+        setErrore("Questo file non è un font TrueType o OpenType: serve un .ttf o un .otf (per esempio Noto Sans SC).");
+        setCaricandoFont(false);
+        return;
+      }
+      const { error: e1 } = await supabase.storage.from(FONT_CINESE_SECCHIO)
+        .upload(FONT_CINESE_FILE, file, { upsert: true });
+      if (e1) throw e1;
+      setFontCinese(bytes);
+      setEsito("Font caricato: da adesso il PDF esce anche in cinese.");
+    } catch (e) {
+      setErrore(`Non sono riuscito a caricare il font: ${e?.message || e}`);
+    }
+    setCaricandoFont(false);
+  }
 
   const tutte = righe || [];
   const reparti = useMemo(() => repartiDelListinoAcquisti(tutte), [tutte]);
@@ -86,6 +161,14 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
     () => righeDelPdfAcquisti(tutte, { reparti: repartiEsclusi, prodotti: prodottiEsclusi }),
     [tutte, repartiEsclusi, prodottiEsclusi],
   );
+  // le stesse opzioni che andranno al PDF: il prezzo lo decide
+  // `prezzoDaStampare` in un posto solo, qui e di là
+  const opzioniPrezzo = useMemo(
+    () => ({ senzaSpedizione: new Set(senzaSpedizione), spedizionePct }),
+    [senzaSpedizione, spedizionePct],
+  );
+  const monete = useMemo(() => moneteDisponibili(cambi), [cambi]);
+  const fuoriSpedizione = useMemo(() => new Set(senzaSpedizione), [senzaSpedizione]);
   const senzaCosto = useMemo(() => tutte.filter((r) => !haCosto(r)), [tutte]);
   const filtro = cerca.trim().toLowerCase();
 
@@ -95,11 +178,15 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
       const r = await creaListinoAcquistiPdf(tutte, {
         getPdfLib,
         escluse: { reparti: repartiEsclusi, prodotti: prodottiEsclusi },
+        senzaSpedizione, spedizionePct, cambi,
+        fontCinese: fontCinese || null,
         onAvanzamento: (fatte, quante) => setAvanzamento({ fatte, tutte: quante }),
       });
       const oggi = new Date().toISOString().slice(0, 10);
       scaricaPdf(r.bytes, `listino-acquisti-${oggi}.pdf`);
-      setEsito(`Fatto: ${r.prodotti} prodotti su ${r.pagine} pagine, ${r.reparti} reparti. Valore a costo € ${euroIt(r.totale)}.`);
+      setEsito(`Fatto: ${r.prodotti} prodotti su ${r.pagine} pagine, ${r.reparti} reparti,`
+        + ` ${r.monete.join(" · ")}${r.cinese ? " · italiano, inglese e cinese" : " · italiano e inglese"}.`
+        + ` Totale ai prezzi del foglio € ${euroIt(r.totale)}.`);
     } catch (e) {
       setErrore(`Non sono riuscito a generare il PDF: ${e?.message || e}`);
     }
@@ -112,6 +199,9 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 6, flexWrap: "wrap" }}>
           <TastoLivelloPrecedente titolo="Gestione magazzino e shop" onClick={onBack} />
           <div style={{ ...stileTitoloPagina, color: NAVY }}>{titolo}</div>
+          <span data-titolo-tradotto style={{ ...fontBody, fontSize: 12.5, color: MUTED }}>
+            {PAROLE.titolo.en} · {PAROLE.titolo.zh}
+          </span>
         </div>
         <div style={{ ...fontBody, fontSize: 14, color: MUTED, marginBottom: 18, lineHeight: 1.6 }}>
           Foto, nome e <b>prezzo di acquisto</b> di ogni prodotto, divisi per reparto.
@@ -130,7 +220,7 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
             tolto, non ricordarselo. */}
         <div style={{ background: BG, border: `1px solid ${GOLD}`, borderRadius: 14, padding: "14px 16px", marginBottom: 18 }}>
           <div data-nel-pdf={nelPdf.length} style={{ ...fontBody, fontSize: 13.5, color: NAVY, lineHeight: 1.6 }}>
-            Il PDF conterrà <b>{nelPdf.length}</b> prodotti su {tutte.length}, per un valore a costo di <b>€ {euroIt(totaleACosto(nelPdf))}</b>.
+            Il PDF conterrà <b>{nelPdf.length}</b> prodotti su {tutte.length}, per un totale, ai prezzi di questo foglio, di <b>€ {euroIt(totaleACosto(nelPdf, opzioniPrezzo))}</b>.
             {repartiEsclusi.length > 0 && (
               <div data-reparti-esclusi={repartiEsclusi.length} style={{ color: "#8A6D1D", marginTop: 4 }}>
                 Fuori {repartiEsclusi.length === 1 ? "un reparto" : `${repartiEsclusi.length} reparti`}: {repartiEsclusi.join(" · ")}.
@@ -168,6 +258,89 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
           </div>
         </div>
 
+        {/* LE TRE MONETE E IL CINESE, le due cose che un listino
+            trilingue non puo' indovinare da solo. */}
+        <div style={{ background: "#fff", border: `1px solid ${CREAM_BORDER}`, borderRadius: 14, padding: "14px 16px", marginBottom: 18 }}>
+          <div style={{ ...fontBody, fontSize: 13, fontWeight: 700, color: NAVY, marginBottom: 8 }}>
+            Le tre monete e le tre lingue
+          </div>
+          {/* IL CAMBIO NON SI INVENTA. Un cambio scritto da me sarebbe un
+              prezzo falso su un foglio che va a un fornitore, e nessuno
+              lo metterebbe in dubbio perche' l'ha scritto l'app. Finche'
+              non c'e', il listino esce in euro e lo dice. */}
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+            <div style={{ flex: "1 1 150px" }}>
+              <div style={{ ...fontBody, fontSize: 11.5, color: MUTED, marginBottom: 3 }}>1 euro quanti dollari (USD)</div>
+              <input data-cambio-usd style={inputStyle} inputMode="decimal"
+                value={bozzaCambi ? bozzaCambi.usd : (cambi.usd ?? "")}
+                onChange={(e) => setBozzaCambi({ usd: e.target.value, cny: bozzaCambi ? bozzaCambi.cny : (cambi.cny ?? "") })}
+                placeholder="es. 1,08" />
+            </div>
+            <div style={{ flex: "1 1 150px" }}>
+              <div style={{ ...fontBody, fontSize: 11.5, color: MUTED, marginBottom: 3 }}>1 euro quanti yuan (CNY)</div>
+              <input data-cambio-cny style={inputStyle} inputMode="decimal"
+                value={bozzaCambi ? bozzaCambi.cny : (cambi.cny ?? "")}
+                onChange={(e) => setBozzaCambi({ cny: e.target.value, usd: bozzaCambi ? bozzaCambi.usd : (cambi.usd ?? "") })}
+                placeholder="es. 7,85" />
+            </div>
+            <Button variant="ghost" disabled={!bozzaCambi}
+              onClick={() => salvaCambi(bozzaCambi.usd, bozzaCambi.cny)}>Salva i cambi</Button>
+            <div style={{ flex: "1 1 220px", ...fontBody, fontSize: 11.5, color: monete.length > 1 ? MUTED : ROSSO, lineHeight: 1.5 }}>
+              {monete.length > 1
+                ? <>Il foglio esce in {monete.map((m) => m.codice).join(", ")}{cambi.data ? <> · cambio scritto il <b>{cambi.data}</b>, e la data finisce sul PDF</> : null}.</>
+                : <>Senza cambi il foglio esce <b>solo in euro</b>. Scrivili qui: un cambio non me lo invento io, è un prezzo che va a un fornitore.</>}
+            </div>
+          </div>
+
+          {/* IL FONT CINESE. Le Helvetica di pdf-lib sono WinAnsi: senza
+              un font vero il cinese nel PDF non esce, e un foglio che
+              promette tre lingue e ne stampa due e' peggio di un foglio
+              in due lingue. Si dice PRIMA di generare. */}
+          <div data-font-cinese={fontCinese ? "si" : "no"}
+            style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${CREAM_BORDER}`,
+              display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+            {fontCinese ? (
+              <span style={{ ...fontBody, fontSize: 12.5, color: "#2E7D32", fontWeight: 700 }}>
+                Font cinese caricato: il PDF esce in italiano, inglese e cinese.
+              </span>
+            ) : (
+              <>
+                <span style={{ flex: "1 1 320px", ...fontBody, fontSize: 12, color: "#8A6D1D", lineHeight: 1.5 }}>
+                  <b>Il cinese nel PDF ha bisogno di un font.</b> I caratteri di serie di pdf-lib sono solo latini:
+                  finché il font non c’è, il PDF esce in italiano e inglese (in pagina il cinese si vede lo stesso).
+                  Serve un <b>.ttf</b> o <b>.otf</b> — va bene <b>Noto Sans SC</b> di Google, libero: si carica una volta sola.
+                </span>
+                <label style={{ display: "inline-block", background: NAVY, color: "#fff", borderRadius: 10, padding: "9px 14px",
+                  cursor: caricandoFont ? "default" : "pointer", ...fontBody, fontWeight: 700, fontSize: 13, opacity: caricandoFont ? 0.6 : 1 }}>
+                  {caricandoFont ? "Carico…" : "Carica il font cinese"}
+                  <input type="file" accept=".ttf,.otf,font/ttf,font/otf" data-carica-font disabled={caricandoFont}
+                    style={{ display: "none" }}
+                    onChange={(e) => { caricaIlFont(e.target.files?.[0]); e.target.value = ""; }} />
+                </label>
+              </>
+            )}
+          </div>
+
+          {/* LA PERCENTUALE DELLA SPEDIZIONE, che e' quella che la
+              spunta su ogni riga toglie dal prezzo. Sta qui e non
+              scritta nel codice: una soglia battuta in un file non si
+              puo' cambiare senza pubblicare. */}
+          <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${CREAM_BORDER}`, display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
+            <div style={{ flex: "0 0 150px" }}>
+              <div style={{ ...fontBody, fontSize: 11.5, color: MUTED, marginBottom: 3 }}>Spedizione (%)</div>
+              <input data-spedizione-pct style={inputStyle} inputMode="decimal"
+                defaultValue={String(spedizionePct).replace(".", ",")}
+                onBlur={(e) => salvaPercentuale(e.target.value)} />
+            </div>
+            <div style={{ flex: "1 1 300px", ...fontBody, fontSize: 11.5, color: MUTED, lineHeight: 1.5 }}>
+              La spunta <b>«senza spedizione»</b> accanto a un prodotto gli toglie questa percentuale dal prezzo di acquisto.
+              {senzaSpedizione.length > 0 && (
+                <> Adesso vale su <b data-senza-spedizione={senzaSpedizione.length}>{senzaSpedizione.length}</b> {senzaSpedizione.length === 1 ? "prodotto" : "prodotti"}.</>
+              )}
+            </div>
+          </div>
+        </div>
+
         <input
           data-cerca style={{ ...inputStyle, marginBottom: 14 }} value={cerca}
           onChange={(e) => setCerca(e.target.value)}
@@ -196,6 +369,11 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
                     ? repartiEsclusi.filter((n) => n !== rep.nome)
                     : [...repartiEsclusi, rep.nome])} />
                 <b style={{ ...fontBody, fontSize: 13, letterSpacing: 0.3, textTransform: "uppercase" }}>{rep.nome}</b>
+                {/* le altre due lingue sulla stessa banda: il foglio lo
+                    legge il fornitore e lo legge chi sta di qua */}
+                <span data-reparto-tradotto={rep.nome} style={{ ...fontBody, fontSize: 11.5, opacity: 0.85 }}>
+                  {repartoTradotto(rep.nome).en} · {repartoTradotto(rep.nome).zh}
+                </span>
                 <span style={{ ...fontBody, fontSize: 11.5, opacity: 0.85 }}>
                   {rep.conCosto} nel listino{rep.conCosto !== rep.righe.length ? ` · ${rep.righe.length - rep.conCosto} senza costo` : ""}
                 </span>
@@ -242,8 +420,48 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
                         <div style={{ ...fontBody, fontSize: 11, fontWeight: 700, color: ROSSO }}>senza costo d’acquisto: fuori dal listino</div>
                       )}
                     </div>
-                    <div data-costo={r.nome} style={{ ...fontBody, fontSize: 15, fontWeight: 700, color: NAVY, whiteSpace: "nowrap" }}>
-                      {haCosto(r) ? `€ ${euroIt(r.costo_acquisto)}` : "—"}
+                    {/* LA SECONDA SPUNTA: «decurta dal prezzo di
+                        acquisto il 30% che è il prezzo della
+                        spedizione». Sta accanto al prezzo, dove si vede
+                        l'effetto, e non accanto alla prima: due spunte
+                        vicine che fanno cose opposte — una toglie il
+                        prodotto, l'altra gli cambia il prezzo — si
+                        premono per sbaglio una per l'altra. */}
+                    <label data-spedizione-riga={r.nome}
+                      style={{ display: "flex", alignItems: "center", gap: 5, cursor: haCosto(r) ? "pointer" : "default",
+                        ...fontBody, fontSize: 10.5, color: fuoriSpedizione.has(r.id) ? ROSSO : MUTED,
+                        fontWeight: fuoriSpedizione.has(r.id) ? 700 : 400, whiteSpace: "nowrap", flexShrink: 0 }}
+                      title={`Toglie il ${String(spedizionePct).replace(".", ",")}% dal prezzo di acquisto: è la spedizione`}>
+                      <input type="checkbox" data-spedizione-spunta={r.nome}
+                        checked={fuoriSpedizione.has(r.id)} disabled={!haCosto(r)}
+                        onChange={(e) => cambiaSpedizione(e.target.checked
+                          ? [...senzaSpedizione, r.id]
+                          : senzaSpedizione.filter((id) => id !== r.id))} />
+                      senza sped.
+                    </label>
+                    <div data-costo={r.nome} style={{ textAlign: "right", whiteSpace: "nowrap", flexShrink: 0 }}>
+                      {haCosto(r) ? (
+                        <>
+                          <div style={{ ...fontBody, fontSize: 15, fontWeight: 700, color: NAVY }}>
+                            € {euroIt(prezzoDaStampare(r, opzioniPrezzo))}
+                            {fuoriSpedizione.has(r.id) && (
+                              <span style={{ ...fontBody, fontSize: 11, fontWeight: 400, color: MUTED, marginLeft: 6, textDecoration: "line-through" }}>
+                                € {euroIt(r.costo_acquisto)}
+                              </span>
+                            )}
+                          </div>
+                          {/* le altre due monete sotto, piccole: la
+                              cifra che si confronta è l'euro, le altre
+                              servono a chi legge dall'altra parte */}
+                          {monete.length > 1 && (
+                            <div data-altre-monete={r.nome} style={{ ...fontBody, fontSize: 11, color: MUTED }}>
+                              {monete.filter((m) => m.codice !== "EUR")
+                                .map((m) => conSimbolo(importo(prezzoDaStampare(r, opzioniPrezzo), m), m))
+                                .join("  ·  ")}
+                            </div>
+                          )}
+                        </>
+                      ) : <span style={{ ...fontBody, fontSize: 15, fontWeight: 700, color: NAVY }}>—</span>}
                     </div>
                   </div>
                 );
