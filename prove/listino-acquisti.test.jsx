@@ -22,7 +22,7 @@ import {
   CHIAVE_SENZA_SPEDIZIONE_ACQUISTI, SPEDIZIONE_PCT_DEFAULT,
 } from "../src/prezzi/listinoAcquisti.js";
 import {
-  PAROLE, REPARTI, LINGUE, repartoTradotto, moneteDisponibili, importo, conSimbolo, cambiValidi,
+  PAROLE, REPARTI, LINGUE, repartoTradotto, conteggioReparto, moneteDisponibili, importo, conSimbolo, cambiValidi,
 } from "../src/prezzi/listinoAcquistiLingue.js";
 import { creaListinoAcquistiPdf, LATO_FOTO, sembraUnFont } from "../src/prezzi/listinoAcquistiPdf.js";
 import {
@@ -710,6 +710,55 @@ describe("il PDF esce davvero", () => {
     const sorgente = fs.readFileSync(path.join(process.cwd(), "src", "prezzi", "listinoAcquistiPdf.js"), "utf8");
     expect(sorgente).toContain("p.nome_en && p.nome_en !== p.nome");
     expect(sorgente).toContain("p.nome_zh && p.nome_zh !== p.nome");
+  });
+
+  it("il font non dipende da chi chiama: fontkit se lo prende da se'", () => {
+    // LA TRAPPOLA, e non si vede da nessuna prova che faccia un PDF:
+    // `creaListinoAcquistiPdf` leggeva `fontkit` da quello che gli
+    // passava chi lo chiama, e il RIPIEGO — `caricaPdfLibLocale`, cioè
+    // quello che vale per chi non passa `getPdfLib` — fontkit non lo
+    // contiene. Quindi bastava che la pagina si dimenticasse una prop e
+    // il foglio «trilingue» usciva in DUE lingue, senza un errore e con
+    // `cinese: false` che nessuno guarda. Ora se manca lo importa da sé.
+    const sorgente = fs.readFileSync(path.join(process.cwd(), "src", "prezzi", "listinoAcquistiPdf.js"), "utf8");
+    expect(sorgente).toContain('import("@pdf-lib/fontkit")');
+    // e lo fa SOLO quando un font c'è davvero: a chi stampa in due
+    // lingue quel pacchetto non si deve scaricare
+    expect(sorgente).toMatch(/if \(fontCineseDato && !fontkit\)/);
+    // la destrutturazione di prima non deve tornare: è lei che legava
+    // il cinese alla prop
+    expect(sorgente).not.toMatch(/const \{[^}]*fontkit[^}]*\} = pdfLib/);
+  });
+
+  it("il conteggio della banda e' nelle tre lingue, e al singolare", () => {
+    // TROVATO LEGGENDO IL FOGLIO VERO, non da una prova: la banda
+    // scriveva `${n} products` — l'unica etichetta di sola lingua
+    // inglese di un listino trilingue — e su un reparto da un prodotto
+    // solo diceva «1 products». Su un foglio che va a un fornitore si
+    // legge come sciatteria, ed e' la stessa famiglia dell'«EUR» al
+    // posto di «€» del 18/11: jsdom non impagina, il documento si apre.
+    expect(conteggioReparto(1).latino).toBe("1 prodotto · product");
+    expect(conteggioReparto(2).latino).toBe("2 prodotti · products");
+    expect(conteggioReparto(31).latino).toBe("31 prodotti · products");
+    // il cinese il plurale non lo ha
+    expect(conteggioReparto(1).zh).toBe(conteggioReparto(31).zh);
+    const sorgente = fs.readFileSync(path.join(process.cwd(), "src", "prezzi", "listinoAcquistiPdf.js"), "utf8");
+    expect(sorgente).not.toContain("PAROLE.prodotti.en");
+  });
+
+  it("un reparto fuori dizionario non si stampa TRE VOLTE", () => {
+    // `repartoTradotto` fa da ripiego sull'italiano, ed e' giusto — meglio
+    // di un buco. Ma scritto tre volte di fila non e' «resta in
+    // italiano», e' una riga ripetuta: la stessa regola dei nomi dei
+    // prodotti, che la banda non aveva. Oggi tutti e quattordici i
+    // reparti veri sono nel dizionario, quindi questa regola vale per il
+    // giorno che qualcuno aggiunge una categoria al sito.
+    const t = repartoTradotto("REPARTO NUOVO DEL SITO");
+    expect(t.en).toBe("REPARTO NUOVO DEL SITO");
+    expect(t.zh).toBe("REPARTO NUOVO DEL SITO");
+    const sorgente = fs.readFileSync(path.join(process.cwd(), "src", "prezzi", "listinoAcquistiPdf.js"), "utf8");
+    expect(sorgente).toContain("t.en && t.en !== t.it");
+    expect(sorgente).toMatch(/cinese && t\.zh && t\.zh !== t\.it/);
   });
 
   it("un logo illeggibile non ferma il foglio", async () => {

@@ -29,7 +29,7 @@ import {
   repartiDelListinoAcquisti, righeDelPdfAcquisti, totaleACosto, repartoDi,
   prezzoDaStampare, SPEDIZIONE_PCT_DEFAULT,
 } from "./listinoAcquisti.js";
-import { PAROLE, repartoTradotto, moneteDisponibili, importo, scriviImporto, cambiValidi } from "./listinoAcquistiLingue.js";
+import { PAROLE, repartoTradotto, conteggioReparto, moneteDisponibili, importo, scriviImporto, cambiValidi } from "./listinoAcquistiLingue.js";
 import { scriviCambio, FONTE_BCE } from "./cambi.js";
 
 const A4 = { larghezza: 595.28, altezza: 841.89 };
@@ -108,7 +108,19 @@ export async function creaListinoAcquistiPdf(righe, {
   righeSocieta: righeSocietaDate, logo: logoDato, fontCinese: fontCineseDato,
 } = {}) {
   const pdfLib = await (getPdfLib || caricaPdfLibLocale)();
-  const { PDFDocument, StandardFonts, rgb, fontkit } = pdfLib;
+  const { PDFDocument, StandardFonts, rgb } = pdfLib;
+  // FONTKIT SI PRENDE DA SE' SE CHI CHIAMA NON L'HA PORTATO, ed e' la
+  // difesa contro il modo in cui questo foglio torna bilingue in
+  // silenzio: `caricaPdfLibLocale` — il ripiego di chi non passa
+  // `getPdfLib` — non lo contiene, e senza fontkit `embedFont` non si
+  // puo' nemmeno chiamare. Prima bastava che la pagina si dimenticasse
+  // una prop e il cinese spariva senza un errore. Si carica solo
+  // quando un font c'e' davvero: a chi stampa in due lingue non costa
+  // niente.
+  let fontkit = pdfLib.fontkit;
+  if (fontCineseDato && !fontkit) {
+    try { fontkit = (await import("@pdf-lib/fontkit")).default; } catch { fontkit = null; }
+  }
   const dentro = righeDelPdfAcquisti(righe, escluse);
   const opzioniPrezzo = { senzaSpedizione: new Set(senzaSpedizione), spedizionePct };
   const reparti = repartiDelListinoAcquisti(dentro);
@@ -224,13 +236,24 @@ export async function creaListinoAcquistiPdf(righe, {
     spazio(30 + ALTEZZA_RIGA);
     const t = repartoTradotto(reparto.nome);
     pagina.drawRectangle({ x: MARGINE, y: y - 20, width: destraPagina - MARGINE, height: 22, color: colore(NAVY) });
-    pagina.drawText(soloWinAnsi(`${t.it}  ·  ${t.en}`), { x: MARGINE + 8, y: y - 13, size: 9.5, font: grassetto, color: rgb(1, 1, 1) });
+    // UNA LINGUA SI SCRIVE SOLO SE DICE QUALCOSA DI DIVERSO, come per i
+    // nomi dei prodotti: un reparto che non è nel dizionario resta in
+    // italiano (meglio di un buco), ma scritto TRE VOLTE DI FILA non è
+    // «resta in italiano», è una riga ripetuta.
+    const latino = t.en && t.en !== t.it ? `${t.it}  ·  ${t.en}` : t.it;
+    pagina.drawText(soloWinAnsi(latino), { x: MARGINE + 8, y: y - 13, size: 9.5, font: grassetto, color: rgb(1, 1, 1) });
     // il nome cinese del reparto dopo quelli latini, sulla stessa banda
-    if (cinese) {
-      const largo = grassetto.widthOfTextAtSize(soloWinAnsi(`${t.it}  ·  ${t.en}`), 9.5);
+    if (cinese && t.zh && t.zh !== t.it) {
+      const largo = grassetto.widthOfTextAtSize(soloWinAnsi(latino), 9.5);
       scriviCinese(`  ·  ${t.zh}`, MARGINE + 8 + largo, y - 13, 9.5, [1, 1, 1]);
     }
-    scriviDestra(`${reparto.righe.length} ${PAROLE.prodotti.en}`, destraPagina - 8, y - 13, normale, 8, [1, 1, 1]);
+    // il conteggio nelle tre lingue e col singolare giusto: era
+    // `${n} products`, cioè l'unica etichetta inglese di un foglio
+    // trilingue, e su una banda da un prodotto solo diceva «1 products»
+    const conta = conteggioReparto(reparto.righe.length);
+    const largoConta = cinese ? cinese.widthOfTextAtSize(`  ·  ${conta.zh}`, 8) : 0;
+    scriviDestra(conta.latino, destraPagina - 8 - largoConta, y - 13, normale, 8, [1, 1, 1]);
+    if (cinese) scriviCinese(`  ·  ${conta.zh}`, destraPagina - 8 - largoConta, y - 13, 8, [1, 1, 1]);
     y -= 30;
 
     let dispari = false;

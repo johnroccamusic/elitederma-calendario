@@ -24,6 +24,10 @@ export const PAROLE = {
   prezzo:        { it: "Prezzo di acquisto",    en: "Purchase price",      zh: "采购价" },
   senzaSpedizione: { it: "senza spedizione",    en: "shipping excluded",   zh: "不含运费" },
   prodotti:      { it: "prodotti",              en: "products",            zh: "产品" },
+  // il singolare, perché su una banda da un prodotto solo si leggeva
+  // «1 products»: su un foglio che va a un fornitore si legge come
+  // sciatteria, e il cinese il plurale non lo ha
+  unProdotto:    { it: "prodotto",              en: "product",             zh: "产品" },
   kit:           { it: "kit · costo dalla distinta", en: "kit · cost from bill of materials", zh: "套装 · 按清单计价" },
   interno:       { it: "DOCUMENTO INTERNO · prezzi di acquisto",
                    en: "INTERNAL DOCUMENT · purchase prices",
@@ -53,6 +57,18 @@ export const REPARTI = {
   "MATERIALI FUORI CATALOGO": { en: "OFF-CATALOGUE SUPPLIES", zh: "非目录物料" },
   "ALTRI PRODOTTI":      { en: "OTHER PRODUCTS",         zh: "其他产品" },
 };
+
+/**
+ * «31 prodotti · products» (· 产品 lo aggiunge il PDF se ha il font).
+ * UNA LINGUA SI SCRIVE SOLO SE DICE QUALCOSA DI DIVERSO: con un reparto
+ * fuori dizionario il nome italiano si stampava tre volte di fila, che
+ * non e' «resta in italiano», e' una riga ripetuta — la stessa regola
+ * dei nomi dei prodotti.
+ */
+export function conteggioReparto(quanti) {
+  const v = quanti === 1 ? PAROLE.unProdotto : PAROLE.prodotti;
+  return { latino: `${quanti} ${v.it} · ${v.en}`, zh: v.zh };
+}
 
 /** Il nome di un reparto nelle tre lingue, italiano compreso. */
 export function repartoTradotto(nome) {

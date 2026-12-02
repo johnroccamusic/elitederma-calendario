@@ -1758,6 +1758,59 @@ nessuno, è un font. E il file si riconosce **dalla firma dei byte**, non
 dal nome: una pagina HTML scambiata per font fa esplodere `embedFont` a
 metà documento, e il listino non esce affatto.
 
+**IL FONT È STATO PROVATO PER DAVVERO (02/12/2026), e le prove del banco
+provavano solo il contrario.** Nel banco c'erano i due casi negativi —
+niente font e un file che non è un font, tutti e due `cinese: false` — e
+il caso positivo non l'aveva mai esercitato nessuno: un CJK vero dentro
+`embedFont`. Fatto a mano con **Noto Sans SC variabile** (17,8 MB,
+`NotoSansSC[wght].ttf` da google/fonts, firma `00 01 00 00`):
+
+| | |
+|---|---|
+| `subset: true` | il font dentro il PDF pesa **5 KB**, in 35 ms |
+| senza sottoinsieme | **11.163 KB** |
+| il listino a due prodotti, col font dentro | 10 KB |
+
+Poi il PDF **riletto con pdfjs**, perché «è uscito» non vuol dire «si
+legge»: tornano `Ultra Clear 睫毛胶 10毫升`, `非目录物料`, `不含运费`,
+cioè i nomi, il reparto 13 e la riga della spedizione. Gli undici
+megabyte di differenza sono la misura di quanto vale quel `subset`.
+
+**Un campione piccolo da tenere nel banco NON si ricava**: il subsetter
+autonomo di `@pdf-lib/fontkit` (`createSubset().encode()`) esplode su
+quel font variabile — il percorso interno di pdf-lib funziona, il suo no.
+Quindi questa verifica resta a mano, e nel banco ci sono le **guardie sul
+sorgente**, come per il resto di ciò che pdf-lib nasconde.
+
+**E FONTKIT NON DIPENDE PIÙ DA CHI CHIAMA.** Era la trappola vera:
+`creaListinoAcquistiPdf` leggeva `fontkit` da quello che gli passava chi
+lo chiamava, e il ripiego — `caricaPdfLibLocale`, cioè quello che vale
+per chi non passa `getPdfLib` — **fontkit non lo contiene**. Bastava una
+prop dimenticata e il foglio «trilingue» usciva in **due lingue**, senza
+un errore, con un `cinese: false` che nessuno guarda. Oggi se manca se lo
+importa da sé, e **solo quando un font c'è davvero**: a chi stampa in due
+lingue quel pacchetto non si scarica. Nell'app la prop c'era e c'è: il
+guasto era in agguato, non in produzione.
+
+**DUE DIFETTI TROVATI LEGGENDO IL FOGLIO, non da una prova** — ed è la
+stessa famiglia dell'«EUR» al posto di «€» del 18/11/2026: jsdom non
+impagina, il documento si apre.
+
+- **«1 products».** La banda del reparto scriveva `${n} products`: l'unica
+  etichetta di sola lingua inglese di un listino trilingue, e su un
+  reparto da un prodotto solo sbagliata anche di grammatica. Adesso
+  `conteggioReparto` dà «1 prodotto · product» / «31 prodotti ·
+  products», più `产品` quando il font c'è; il cinese il plurale non lo
+  ha.
+- **Il reparto fuori dizionario si stampava TRE VOLTE.**
+  `repartoTradotto` ricade sull'italiano, ed è giusto — meglio di un
+  buco — ma stampato tre volte di fila non è «resta in italiano», è una
+  riga ripetuta. È **la stessa regola dei nomi dei prodotti**, che la
+  banda non aveva: una lingua si scrive solo se dice qualcosa di diverso.
+  Oggi tutti e **quattordici** i reparti veri sono nel dizionario
+  (misurato), quindi vale per il giorno che qualcuno aggiunge una
+  categoria al sito.
+
 **LA SPUNTA DELLA SPEDIZIONE, letta alla lettera:** `costo × 0,70`, cioè
 su 10,00 si stampa **7,00**. C'è un'altra lettura possibile e va saputa
 perché sono soldi — se quel 30% fosse un ricarico **già dentro** il
@@ -1836,13 +1889,15 @@ Migrazioni `20261202180000` (il secchio del font), `20261202190000` (i
 nomi tradotti), `20261202200000` (la vista degli acquisti) e
 `20261202210000` (il controllo 26) — rollback dentro ognuna, nessun dato
 toccato tranne le traduzioni. Prove in
-`prove/listino-acquisti.test.jsx` (73): le regole e i loro bordi, la
+`prove/listino-acquisti.test.jsx` (76): le regole e i loro bordi, la
 pagina **montata e le due spunte premute davvero** (compreso il controllo
 che scrivano nella chiave giusta e non in quella dell'altro listino), e
 il **PDF generato per davvero** — con le esclusioni, con un logo
 illeggibile e con un nome pieno di caratteri fuori WinAnsi, che è quello
 che fa fallire pdf-lib a metà strada senza che nessuna prova sulla
-struttura lo veda.
+struttura lo veda. Più le **tre guardie sul sorgente** del 02/12 sera —
+fontkit che non dipende da chi chiama, il conteggio nelle tre lingue, il
+reparto che non si ripete — **provate rosse** tutte e tre.
 
 ### Il codice di un rivenditore non ha uno sconto fisso: segue i suoi scaglioni (02/12/2026)
 
