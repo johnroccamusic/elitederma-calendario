@@ -92,6 +92,21 @@ export async function salvaEscluseAcquisti(chiave, valori) {
   if (error) throw error;
 }
 
+// IL LISTINO ACQUISTI HA LA SUA VISTA (02/12/2026).
+//
+// NON e' `v_prezzi_listini`, ed e' il guasto che il titolare ha visto:
+// «nel listino che stiamo lavorando non vedo i rotoloni, l'olio johnson,
+// cotton fioc». Quella vista e' il listino di VENDITA e la sua regola
+// d'ingresso e' `prezzo_vendita > 0`; qui dentro ci sta quello che ha un
+// COSTO D'ACQUISTO, venduto o no — che su un listino acquisti e' la
+// domanda giusta. Erano 196 prodotti, sono 294.
+export async function leggiListinoAcquisti() {
+  return leggiTutte(() =>
+    supabase.from("v_listino_acquisti").select("*")
+      .order("blocco_ordine", { ascending: true })
+      .order("nome", { ascending: true }));
+}
+
 // I NOMI TRADOTTI, letti a parte dalla vista dei listini.
 //
 // `v_prezzi_listini` NON si tocca per aggiungerci due colonne: quella

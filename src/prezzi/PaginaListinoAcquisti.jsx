@@ -20,8 +20,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { NAVY, CREAM_BORDER, BG, MUTED, GOLD, fontBody, stileTitoloPagina, inputStyle } from "../ui/stile.js";
 import { Button, TastoLivelloPrecedente } from "../ui/base.jsx";
 import {
-  leggiListino, leggiEscluseAcquisti, salvaEscluseAcquisti, leggiImpostazione, salvaImpostazione,
-  leggiNomiTradotti, salvaNomeTradotto,
+  leggiListinoAcquisti, leggiEscluseAcquisti, salvaEscluseAcquisti, leggiImpostazione, salvaImpostazione,
+  salvaNomeTradotto,
 } from "./dati.js";
 import {
   CHIAVE_REPARTI_ESCLUSI_ACQUISTI, CHIAVE_PRODOTTI_ESCLUSI_ACQUISTI,
@@ -69,10 +69,11 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
     let vivo = true;
     (async () => {
       try {
-        // le due letture insieme: la vista dei listini non porta i nomi
-        // tradotti (vedi `leggiNomiTradotti`), si accostano per id
-        const [r, tradotti] = await Promise.all([leggiListino(), leggiNomiTradotti()]);
-        if (vivo) setRighe((r || []).map((x) => ({ ...x, ...(tradotti[x.id] || {}) })));
+        // una lettura sola: `v_listino_acquisti` porta gia' i nomi
+        // tradotti e il reparto, e la sua regola d'ingresso e' il COSTO
+        // d'acquisto e non il prezzo di vendita
+        const r = await leggiListinoAcquisti();
+        if (vivo) setRighe(r || []);
       } catch (e) {
         if (vivo) { setRighe([]); setErrore(`Non sono riuscito a leggere il listino: ${e?.message || e}`); }
       }
@@ -525,6 +526,15 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
                       )}
                       {r.tipo === "bundle" && (
                         <div style={{ ...fontBody, fontSize: 11, color: MUTED }}>kit · costo dalla distinta</div>
+                      )}
+                      {/* SI COMPRA E NON SI VENDE: è il motivo per cui
+                          questo prodotto sta qui e non nel listino
+                          rivenditori, e senza quella riga sembra una
+                          dimenticanza di quell'altro. */}
+                      {r.in_vendita === false && (
+                        <div data-non-in-vendita={r.nome} style={{ ...fontBody, fontSize: 10.5, color: MUTED }}>
+                          si compra, non si vende
+                        </div>
                       )}
                       {!haCosto(r) && (
                         <div style={{ ...fontBody, fontSize: 11, fontWeight: 700, color: ROSSO }}>senza costo d’acquisto: fuori dal listino</div>

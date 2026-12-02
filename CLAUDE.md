@@ -1787,9 +1787,56 @@ tornava **zero** invece di niente, perché `Number(null)` fa zero e non
 col trattino — e zero su un listino acquisti si legge come «ve lo
 regaliamo».
 
-Migrazione `20261202180000_il_font_cinese_del_listino_acquisti.sql` (il
-solo secchio del font, rollback dentro; nessun dato toccato). Prove in
-`prove/listino-acquisti.test.jsx` (66): le regole e i loro bordi, la
+**E LEGGEVA IL LISTINO SBAGLIATO** (stesso giorno: «nel listino che
+stiamo lavorando non vedo i rotoloni, l'olio johnson, cotton fioc. Come
+mai»). Perché nasceva da `v_prezzi_listini`, che è il listino di
+**VENDITA**: la sua regola d'ingresso è `prezzo_vendita > 0`. Un rotolo
+lettino, l'olio Johnson's e i cotton fioc **si comprano e non si
+vendono**, quindi restavano fuori.
+
+**Misurato: i prodotti attivi sono 301, nel listino di vendita ne entrano
+196, e dei 105 che restano fuori 96 HANNO UN COSTO D'ACQUISTO.** Mancava
+quasi un terzo di quello che si compra, ed era proprio la roba di
+consumo: quella che si riordina più spesso. Adesso il listino acquisti ha
+**la sua vista** (`v_listino_acquisti`, migrazione `20261202200000`), e la
+sua regola è l'altra: **ci sta dentro quello che ha un costo
+d'acquisto**, venduto o no. Da 196 a **294**.
+
+**«MATERIALI FUORI CATALOGO», il reparto 13** (chiesto mentre la vista si
+scriveva: «dobbiamo costruire una categoria specifica… dove inserire
+tutti i prodotti che non hanno una categoria», e poi «meglio materiali
+fuori catalogo»). La regola è esattamente quella: **nessuna categoria sul
+sito**. Ci finiscono **47** prodotti — cotton fioc, olio Johnson's, rotolo
+lettino, cancelleria, imballaggi, dispense dei corsi. Un **pezzo sfuso** di
+un prodotto a catalogo (l'ago singolo, la lama singola) una categoria ce
+l'ha e **resta nel suo reparto**: lì lo cerca chi riordina.
+
+**Restano 23 prodotti in ALTRI PRODOTTI, e non è un residuo:** sono tutti
+di **«Gemme Dentali»**, una categoria vera del sito che fra i dodici
+reparti non ha un posto. Darglielo è una decisione del titolare.
+
+**E una riga dice perché un prodotto sta qui e non negli altri listini:**
+«si compra, non si vende». Senza, sembra una dimenticanza di quell'altro.
+
+**IL REPARTO SI DECIDE IN UN POSTO SOLO, E UNA COPIA SI TIENE ONESTA CON
+UN CONTROLLO.** La corrispondenza fra le categorie del sito e i dodici
+reparti stava dentro `v_prezzi_listini`; adesso è la funzione
+`listino_blocco_ordine`. **`v_prezzi_listini` non è stata toccata** — è la
+vista che decide anche i punti delle master e le provvigioni, e rifarla
+per spostare un CASE sarebbe un rischio senza guadagno — quindi la copia
+resta, e a tenerla onesta c'è il **controllo 26 del test di sistema**
+(migrazione `20261202210000`): se i due reparti smettono di coincidere, il
+referto lo dice la notte stessa. Il giorno che qualcuno aggiunge una
+categoria al sito e la mappa in un posto solo, lo stesso prodotto
+finirebbe in due scaffali diversi secondo chi lo guarda — e non se ne
+accorgerebbe nessuno, perché i due listini si aprono in due momenti
+diversi. **Verde al primo giro: 0 prodotti in due reparti diversi.**
+
+Migrazioni `20261202180000` (il secchio del font), `20261202190000` (i
+nomi tradotti), `20261202200000` (la vista degli acquisti) e
+`20261202210000` (il controllo 26) — rollback dentro ognuna, nessun dato
+toccato tranne le traduzioni. Prove in
+`prove/listino-acquisti.test.jsx` (73): le regole e i loro bordi, la
 pagina **montata e le due spunte premute davvero** (compreso il controllo
 che scrivano nella chiave giusta e non in quella dell'altro listino), e
 il **PDF generato per davvero** — con le esclusioni, con un logo

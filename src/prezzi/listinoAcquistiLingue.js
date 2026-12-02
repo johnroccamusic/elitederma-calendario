@@ -48,6 +48,9 @@ export const REPARTI = {
   "PROGETTAZIONE":       { en: "DESIGN TOOLS",           zh: "设计工具" },
   "ACCESSORI":           { en: "ACCESSORIES",            zh: "配件" },
   "WEAR & ACC":          { en: "WEAR & ACCESSORIES",     zh: "服饰与配件" },
+  // il reparto 13, chiesto dal titolare il 02/12/2026: tutto quello che
+  // si compra e che sul sito non ha nessuna categoria
+  "MATERIALI FUORI CATALOGO": { en: "OFF-CATALOGUE SUPPLIES", zh: "非目录物料" },
   "ALTRI PRODOTTI":      { en: "OTHER PRODUCTS",         zh: "其他产品" },
 };
 

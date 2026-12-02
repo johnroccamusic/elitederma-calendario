@@ -350,7 +350,7 @@ function database(extra = {}) {
   scritte.length = 0;
   return rispondiCon({
     "/auth/v1/user": { id: "u1" },
-    "v_prezzi_listini": LISTINO,
+    "v_listino_acquisti": LISTINO,
     "prodotti_shop": (corpo) => { if (corpo) scritte.push(corpo); return corpo ? [{ id: "p1" }] : LISTINO.map((r) => ({ id: r.id, nome_en: r.nome_en, nome_zh: r.nome_zh, nome_tradotto_il: r.nome_tradotto_il })); },
     "impostazioni_layout_tabelle": (corpo) => { if (corpo) scritte.push(corpo); return corpo ? [{ chiave: "x" }] : []; },
     "intestazione_societa": { nome: "Elitederma" },
@@ -510,7 +510,7 @@ describe("la pagina", () => {
     const chiamate = [];
     rispondiCon({
       "/auth/v1/user": { id: "u1" },
-      "v_prezzi_listini": LISTINO,
+      "v_listino_acquisti": LISTINO,
       "impostazioni_layout_tabelle": [],
       "intestazione_societa": { nome: "Elitederma" },
       "frankfurter": (corpo, indirizzo) => { chiamate.push(indirizzo); return { date: "2026-12-02", rates: { USD: 1.0856, CNY: 7.2306 } }; },
@@ -553,6 +553,94 @@ describe("la pagina", () => {
   it("e dice che non è un listino da consegnare", async () => {
     const p = await pagina();
     expect(p.testo()).toContain("Non è un listino da consegnare");
+  });
+});
+
+describe("il listino ACQUISTI non e\u0300 il listino di vendita", () => {
+  // Il titolare: «nel listino che stiamo lavorando non vedo i rotoloni,
+  // l'olio johnson, cotton fioc. Come mai». Perché leggeva
+  // `v_prezzi_listini`, che è il listino di VENDITA e vuole un prezzo di
+  // vendita: quella roba si compra e non si vende. Erano 196 prodotti,
+  // sono 294.
+  const FUORI = [
+    { id: "f1", nome: "Olio Johnson", tipo: "semplice", blocco: "MATERIALI FUORI CATALOGO",
+      blocco_ordine: 13, costo_acquisto: 2.05, foto_url: null, in_vendita: false,
+      nome_en: "Johnson Oil / Mineral Oil", nome_zh: "强生油 / 矿物油", nome_tradotto_il: null },
+    { id: "f2", nome: "Arizona", tipo: "semplice", blocco: "PIGMENTI", blocco_ordine: 1,
+      costo_acquisto: 10, foto_url: null, in_vendita: true,
+      nome_en: "Arizona", nome_zh: "Arizona", nome_tradotto_il: null },
+  ];
+  async function conFuoriCatalogo() {
+    rispondiCon({
+      "/auth/v1/user": { id: "u1" },
+      "v_listino_acquisti": FUORI,
+      "prodotti_shop": [],
+      "impostazioni_layout_tabelle": [],
+      "intestazione_societa": { nome: "Elitederma" },
+    });
+    const p = await monta(<PaginaListinoAcquisti onBack={() => {}} />);
+    await attendi(200);
+    return p;
+  }
+
+  it("ci sta dentro anche quello che si compra e non si vende", async () => {
+    const p = await conFuoriCatalogo();
+    expect(p.nodo.querySelector('[data-riga="Olio Johnson"]')).toBeTruthy();
+    expect(p.nodo.querySelector("[data-nel-pdf]").getAttribute("data-nel-pdf")).toBe("2");
+  });
+
+  it("e lo dice sulla riga: e\u0300 il motivo per cui sta qui e non negli altri listini", async () => {
+    const p = await conFuoriCatalogo();
+    const riga = p.nodo.querySelector('[data-non-in-vendita="Olio Johnson"]');
+    expect(riga).toBeTruthy();
+    expect(riga.textContent).toContain("si compra, non si vende");
+    // e un prodotto che si vende non porta nessuna riga in più
+    expect(p.nodo.querySelector('[data-non-in-vendita="Arizona"]')).toBeFalsy();
+  });
+
+  it("«MATERIALI FUORI CATALOGO» è un reparto come gli altri, tradotto", async () => {
+    const p = await conFuoriCatalogo();
+    expect(p.nodo.querySelector('[data-reparto="MATERIALI FUORI CATALOGO"]')).toBeTruthy();
+    const banda = p.nodo.querySelector('[data-reparto-tradotto="MATERIALI FUORI CATALOGO"]');
+    expect(banda.textContent).toContain("OFF-CATALOGUE SUPPLIES");
+    expect(banda.textContent).toContain("非目录物料");
+  });
+
+  it("e lo conosce anche il dizionario, come tutti gli altri", () => {
+    expect(repartoTradotto("MATERIALI FUORI CATALOGO").en).toBe("OFF-CATALOGUE SUPPLIES");
+    expect(repartoTradotto("MATERIALI FUORI CATALOGO").zh).toBe("非目录物料");
+  });
+});
+
+describe("le guardie che rileggono il codice", () => {
+  const leggi = (...parti) => fs.readFileSync(path.join(process.cwd(), ...parti), "utf8");
+
+  it("la pagina legge il listino ACQUISTI e non quello di vendita", () => {
+    // è il guasto che il titolare ha visto, e nessuna prova che monti la
+    // pagina lo vedrebbe: il componente mostra fedelmente le righe che
+    // gli arrivano, e con la vista sbagliata ne arrivano 196 invece di 294
+    const sorgente = leggi("src", "prezzi", "PaginaListinoAcquisti.jsx");
+    expect(sorgente).toContain("leggiListinoAcquisti()");
+    expect(sorgente).not.toContain("leggiListino()");
+    expect(leggi("src", "prezzi", "dati.js")).toContain('from("v_listino_acquisti")');
+  });
+
+  it("la vista degli acquisti chiede il COSTO, non il prezzo di vendita", () => {
+    const sql = leggi("supabase", "migrations", "20261202200000_il_listino_acquisti_ha_la_sua_vista.sql");
+    expect(sql).toContain("p.attivo is not false");
+    // MAI la regola dell'altro listino
+    expect(sql).not.toContain("prezzo_vendita > 0::numeric");
+    expect(sql).toContain("MATERIALI FUORI CATALOGO");
+    expect(sql).toContain("array_length(b.woo_cats, 1), 0) = 0 then 13");
+    expect(sql).toMatch(/rollback/i);
+  });
+
+  it("e il reparto si decide in un posto solo, col controllo che lo tiene onesto", () => {
+    expect(leggi("supabase", "migrations", "20261202200000_il_listino_acquisti_ha_la_sua_vista.sql"))
+      .toContain("listino_blocco_ordine");
+    const controllo = leggi("supabase", "migrations", "20261202210000_il_test_guarda_i_due_reparti.sql");
+    expect(controllo).toContain("26. I DUE REPARTI");
+    expect(controllo).toContain("v.blocco_ordine is distinct from a.blocco_ordine");
   });
 });
 
