@@ -318,6 +318,26 @@ describe("il modulo del coupon", () => {
     expect(p.nodo.querySelector('[data-scaglione="distributor"]')).toBeFalsy();
   });
 
+  it("e il tipo di sconto non si tocca: un livello è per forza una percentuale", async () => {
+    // Nata da una domanda del titolare: «alla riga successiva, tipo di
+    // sconto, non devo mettere niente giusto?». No — ma la tendina era
+    // rimasta premibile, e scegliere «Importo fisso sul carrello» dopo
+    // il livello avrebbe salvato un coupon da 30 EURO al posto del 30%:
+    // l'effetto che rimette «percent» guarda il livello, e il livello
+    // non era cambiato.
+    const p = await moduloCoupon();
+    await attendi(150);
+    await clicca(p.nodo.querySelector("[data-e-rivenditore]"));
+    await attendi(120);
+    await scegli(p.nodo.querySelector("[data-livello-rivenditore]"), "professional");
+    await attendi(150);
+    const tipo = p.nodo.querySelector("[data-tipo-sconto]");
+    expect(tipo.value).toBe("percent");
+    expect(tipo.disabled, "spenta: non c'è niente da scegliere").toBe(true);
+    // e la base nemmeno si offre: la lingua del listino è il netto
+    expect(p.testo()).not.toContain("La percentuale si legge");
+  });
+
   it("non si può forzare: la sua legge sono gli scaglioni", async () => {
     const p = await moduloCoupon();
     await attendi(150);
@@ -361,6 +381,9 @@ describe("il modulo del coupon", () => {
     // rifiuta il codice invece di scontare più del dovuto
     expect(Number(payload.spesa_minima)).toBe(250);
     expect(payload.forzato).toBe(false);
+    // la tendina spenta è comodità; questa è la serratura, e vale anche
+    // per una scheda aperta prima della pubblicazione
+    expect(payload.tipo_sconto).toBe("percent");
   });
 });
 

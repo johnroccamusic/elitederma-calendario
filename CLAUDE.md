@@ -1644,6 +1644,17 @@ rivenditore che non arriva ai 100 € non sconta niente, e «Codice valido:
 −0,00%» in verde farebbe credere a chi batte di aver scontato. Si legge
 «Codice valido, ma su questo carrello non sconta niente» più quanto manca.
 
+**E «TIPO DI SCONTO» NON SI TOCCA PIÙ**, trovato da una domanda sua
+mentre creava il codice: «se seleziono dalla tendina il livello del
+rivenditore, alla riga successiva, tipo di sconto, non devo mettere
+niente giusto?». Giusto — ma la tendina era rimasta **premibile**, e
+scegliere «Importo fisso sul carrello» *dopo* il livello avrebbe salvato
+un coupon da **30 EURO** al posto del 30%: l'effetto che rimette
+«percent» guarda il livello, e il livello non era cambiato. Adesso la
+tendina è spenta col perché nel titolo, e `tipo_sconto` lo forza anche il
+payload — la tendina spenta è comodità, il payload è la serratura, e vale
+anche per una scheda aperta da prima della pubblicazione.
+
 **Nel modulo, gli scaglioni si leggono prima di salvare** — «da € 250 in
 su → 30,00% · da € 150 a € 249,99 → 20,00% · da € 100 a € 149,99 → 10,00%
 · sotto € 100 → nessuno sconto» — ricavati dai minimi dei livelli e mai
@@ -1677,7 +1688,7 @@ dei rivenditori — a scaglioni», e la voce dice «rivenditore Professional:
 a scaglioni, max 30%». Mescolarlo ai codici per tutti vorrebbe dire
 leggere il suo tetto come se fosse lo sconto.
 
-Prove in `prove/codice-rivenditore-a-scaglioni.test.jsx` (26). La prima
+Prove in `prove/codice-rivenditore-a-scaglioni.test.jsx` (27). La prima
 vale più delle altre: **la tabella del regolamento, riga per riga e
 colonna per colonna** — trenta numeri — ricavata dai cinque minimi dei
 livelli, più il confronto fra `fasciaRiassortimento` e

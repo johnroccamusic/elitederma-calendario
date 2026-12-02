@@ -46774,7 +46774,10 @@ export function PaginaGeneraCoupon({ coupon, categorieProdotti, prodottiCategori
     const payload = {
       codice: codiceLower,
       descrizione: descrizione.trim() || null,
-      tipo_sconto: tipoSconto,
+      // il livello comanda anche qui, non solo nella tendina spenta: una
+      // scheda aperta da prima della pubblicazione manderebbe ancora il
+      // tipo che aveva scelto
+      tipo_sconto: rivenditoreLivello ? "percent" : tipoSconto,
       // un importo fisso e' gia' un numero di euro: la base si sceglie
       // solo dove c'e' una percentuale da leggere
       base_sconto: tipoSconto === "percent" ? BASE_SCONTO_VALIDA(baseSconto) : "lordo",
@@ -47242,7 +47245,22 @@ export function PaginaGeneraCoupon({ coupon, categorieProdotti, prodottiCategori
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 200px" }}>
               <Field label="Tipo di sconto">
-                <select style={inputStyle} value={tipoSconto} onChange={(e) => setTipoSconto(e.target.value)}>
+                {/* UN LIVELLO E' PER FORZA UNA PERCENTUALE, e la tendina
+                    si spegne invece di restare premibile. Lasciandola
+                    viva, scegliere «Importo fisso sul carrello» dopo il
+                    livello salvava un coupon da 30 EURO al posto del 30%:
+                    l'effetto che rimette «percent» non si rifa', perche'
+                    guarda il livello e il livello non e' cambiato.
+                    Trovato da una domanda del titolare il 02/12/2026 —
+                    «alla riga successiva, tipo di sconto, non devo
+                    mettere niente giusto?» — prima che costasse un
+                    coupon. */}
+                <select
+                  data-tipo-sconto style={{ ...inputStyle, opacity: rivenditoreLivello ? 0.65 : 1 }}
+                  value={tipoSconto} disabled={!!rivenditoreLivello}
+                  title={rivenditoreLivello ? "Un codice di rivenditore \u00e8 sempre una percentuale: lo decide il livello" : undefined}
+                  onChange={(e) => setTipoSconto(e.target.value)}
+                >
                   {Object.entries(ETICHETTA_TIPO_SCONTO).map(([chiave, etichetta]) => <option key={chiave} value={chiave}>{etichetta}</option>)}
                 </select>
               </Field>
