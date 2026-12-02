@@ -61,6 +61,7 @@ import { METODI_SPESA, METODO_SENZA_IVA, STATI_NON_PAGATA, valoreTendinaPagament
 import SelettorePeriodo from "./ui/SelettorePeriodo.jsx";
 const PrezziListini = pezzo(() => import("./prezzi/PrezziListini.jsx"));
 const PaginaListiniRivenditori = pezzo(() => import("./rivenditori/PaginaListiniRivenditori.jsx"));
+const PaginaListinoAcquisti = pezzo(() => import("./prezzi/PaginaListinoAcquisti.jsx"));
 // il listino delle master: la quota e il conto del prezzo stanno li', in
 // un posto solo, e di qui si leggono per i codici con cui le master comprano
 import { leggiListino, CHIAVE_QUOTA_MASTER, QUOTA_MASTER_DEFAULT, quotaMasterDi, prezzoMasterDi, bloccoDi } from "./prezzi/dati.js";
@@ -30215,6 +30216,7 @@ const AREA_MADRE_VISTA = {
   prezzilistini: ["magazzinoshop"],
   listinoprivato: ["magazzinoshop"],
   listinirivenditori: ["magazzinoshop"],
+  listinoacquisti: ["magazzinoshop"],
   venditeshop: ["magazzinoshop"],
   venditealbanco: ["magazzinoshop"],
   omaggi: ["magazzinoshop"],
@@ -43842,7 +43844,7 @@ function PaginaNormative({ ruoloUtente, ordineTasti, onSalvaOrdineTasti, colonne
   );
 }
 
-function PaginaMagazzinoShop({ prodottiShop = [], coupon = [], corsi = [], corsiDate = [], location = [], onEntraNelPosCome, onBack, onApriMagazzino, onApriGestioneShop, onApriVenditeShop, onApriVenditeAlBanco, onApriProdottiUsatiKit, onApriOmaggi, onApriProdottiFuoriListino, onApriMagazzinoGuasti, onApriAnalisiConsumi, onApriCalcoloConsumi, onApriClassificazioneVoci, onApriGeneraCoupon, onApriMagazziniEsterni, onApriPrezziListini, onApriListinoPrivato, onApriListiniRivenditori, numeroAvvisiMagazzino, ruoloUtente, ordineTasti, onSalvaOrdineTasti, colonneTasti, onSalvaColonneTasti, etichetteTasti, onSalvaEtichettaTasti, titolo = "Gestione magazzino e shop" }) {
+function PaginaMagazzinoShop({ prodottiShop = [], coupon = [], corsi = [], corsiDate = [], location = [], onEntraNelPosCome, onBack, onApriMagazzino, onApriGestioneShop, onApriVenditeShop, onApriVenditeAlBanco, onApriProdottiUsatiKit, onApriOmaggi, onApriProdottiFuoriListino, onApriMagazzinoGuasti, onApriAnalisiConsumi, onApriCalcoloConsumi, onApriClassificazioneVoci, onApriGeneraCoupon, onApriMagazziniEsterni, onApriPrezziListini, onApriListinoPrivato, onApriListiniRivenditori, onApriListinoAcquisti, numeroAvvisiMagazzino, ruoloUtente, ordineTasti, onSalvaOrdineTasti, colonneTasti, onSalvaColonneTasti, etichetteTasti, onSalvaEtichettaTasti, titolo = "Gestione magazzino e shop" }) {
   const isMobile = useIsMobile();
   // i carrelli sospesi di TUTTI gli utenti del POS: un carrello
   // dimenticato tiene fermo materiale che nessuno puo' vendere, e da qui
@@ -43913,6 +43915,7 @@ function PaginaMagazzinoShop({ prodottiShop = [], coupon = [], corsi = [], corsi
             { chiave: "prezzilistini", title: "Prezzi e listini", descrizione: "Il listino per i rivenditori: prezzi, sconto massimo e quanto pagano. Sola lettura.", Icona: IconaTilePrezzi, attivo: true, onClick: onApriPrezziListini },
             { chiave: "listinoprivato", title: "Listino privato", descrizione: "Lo stesso listino con i costi di acquisto e quello che resta in tasca. Da non mostrare a nessuno fuori.", Icona: IconaTilePrezzi, attivo: true, onClick: onApriListinoPrivato },
             { chiave: "listinirivenditori", title: "Listini rivenditori", descrizione: "Il programma a livelli: prezzi ricavati dal costo, qualifica dei rivenditori, regolamento da consegnare.", Icona: IconaTilePrezzi, attivo: true, onClick: onApriListiniRivenditori },
+            { chiave: "listinoacquisti", title: "Listino acquisti", descrizione: "Foto grandi, nome e prezzo di acquisto di ogni prodotto, per reparto. Si genera in PDF. Documento interno.", Icona: IconaTilePrezzi, attivo: true, onClick: onApriListinoAcquisti },
           ]}
         />
       </div>
@@ -93482,6 +93485,7 @@ function Gestionale() {
   function apriPrezziListini() { apriViewProtetta("prezzilistini"); }
   function apriListinoPrivato() { apriViewProtetta("listinoprivato"); }
   function apriListiniRivenditori() { apriViewProtetta("listinirivenditori"); }
+  function apriListinoAcquisti() { apriViewProtetta("listinoacquisti"); }
   function apriGestioneShop() { apriViewProtetta("gestioneshop"); }
   function apriGenerazioneLoghi() { apriViewProtetta("generazioneloghi"); }
   function apriGestioneModelle() { apriViewProtetta("gestionemodelle"); }
@@ -94772,6 +94776,7 @@ function Gestionale() {
           onApriPrezziListini={apriPrezziListini}
           onApriListinoPrivato={apriListinoPrivato}
           onApriListiniRivenditori={apriListiniRivenditori}
+          onApriListinoAcquisti={apriListinoAcquisti}
           onApriVenditeShop={() => apriVenditeShop("magazzinoshop")}
           onApriVenditeAlBanco={() => apriVenditeAlBanco("magazzinoshop")}
           onApriProdottiUsatiKit={apriProdottiUsatiKit}
@@ -94998,6 +95003,14 @@ function Gestionale() {
           onBack={() => setView("magazzinoshop")}
           titolo={etichettaTasto("magazzinoshop", "listinirivenditori", "Listini rivenditori")}
           operatore={operatoreApp?.nome || null}
+        />
+      )}
+
+      {view === "listinoacquisti" && (
+        <PaginaListinoAcquisti
+          getPdfLib={getPdfLib}
+          onBack={() => setView("magazzinoshop")}
+          titolo={etichettaTasto("magazzinoshop", "listinoacquisti", "Listino acquisti")}
         />
       )}
 

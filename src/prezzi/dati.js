@@ -66,6 +66,32 @@ export async function salvaRepartiEsclusi(numeri) {
   if (error) throw error;
 }
 
+// LE ESCLUSIONI DEL LISTINO ACQUISTI (02/12/2026). Due liste, perche' il
+// titolare ha chiesto «un flag che se attivato esclude o la categoria o
+// il prodotto»: i reparti per nome, i prodotti per id.
+//
+// Chiavi separate da quelle del listino rivenditori: «fuori dal listino
+// da consegnare» e «fuori dal listino acquisti» sono due decisioni
+// diverse, e una chiave sola vorrebbe dire che una spunta di la' cambia
+// il foglio di qua.
+//
+// Si ricordano fra una volta e l'altra, come le altre scelte di lavoro:
+// chi prepara questo foglio lo rifa' con le stesse esclusioni, e
+// rispuntarle ogni volta e' lavoro ripetuto.
+export async function leggiEscluseAcquisti(chiave) {
+  const { data, error } = await supabase.from("impostazioni_layout_tabelle")
+    .select("valore").eq("chiave", chiave).maybeSingle();
+  if (error) return [];
+  return Array.isArray(data?.valore) ? data.valore : [];
+}
+
+export async function salvaEscluseAcquisti(chiave, valori) {
+  const { error } = await supabase.from("impostazioni_layout_tabelle")
+    .upsert({ chiave, valore: valori, aggiornato_il: new Date().toISOString() }, { onConflict: "chiave" })
+    .select("chiave");
+  if (error) throw error;
+}
+
 // I blocchi, nell'ordine del menu del sito. Il numero combacia con
 // `blocco_ordine` della view: se cambia là, cambia qui.
 export const BLOCCHI = [

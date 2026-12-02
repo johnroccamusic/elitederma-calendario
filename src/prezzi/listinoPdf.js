@@ -36,7 +36,7 @@ const euro = (n) => (n == null ? "-" : `${Number(n).toFixed(2).replace(".", ",")
 // Il testo che non ci sta si taglia con i puntini, misurando davvero la
 // larghezza con il font che lo disegnera': tagliare a numero di caratteri
 // sbaglia di parecchio fra "IIII" e "MMMM".
-function accorcia(testo, font, dimensione, larghezza) {
+export function accorcia(testo, font, dimensione, larghezza) {
   const t = soloWinAnsi(testo);
   if (font.widthOfTextAtSize(t, dimensione) <= larghezza) return t;
   let taglio = t;
@@ -49,7 +49,7 @@ function accorcia(testo, font, dimensione, larghezza) {
 // La foto, pronta da mettere nel PDF. Torna { bytes, tipo } oppure null:
 // una foto che non arriva non ferma il listino, lascia il suo quadrato
 // vuoto e basta.
-async function fotoPerPdf(url) {
+export async function fotoPerPdf(url, latoPx = LATO_FOTO_SCARICATA) {
   if (!url) return null;
   try {
     const indirizzo = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/immagine-prodotto?url=${encodeURIComponent(url)}`;
@@ -61,7 +61,7 @@ async function fotoPerPdf(url) {
     // foto a piena risoluzione fanno un PDF che non si manda per email) e
     // uniformare il formato, perche' meta' catalogo e' in webp e pdf-lib
     // sa mettere dentro solo jpeg e png.
-    const ridotta = await aJpegRidotto(blob);
+    const ridotta = await aJpegRidotto(blob, latoPx);
     if (ridotta) return { bytes: ridotta, tipo: "jpg" };
 
     // Senza canvas (succede nei banchi di prova) si usa il file com'e',
@@ -77,13 +77,16 @@ async function fotoPerPdf(url) {
   }
 }
 
-async function aJpegRidotto(blob) {
+async function aJpegRidotto(blob, latoPx = LATO_FOTO_SCARICATA) {
   try {
     if (typeof createImageBitmap !== "function" || typeof document === "undefined") return null;
     const tela = document.createElement("canvas");
     if (typeof tela.toBlob !== "function" || typeof tela.getContext !== "function") return null;
     const bitmap = await createImageBitmap(blob);
-    const scala = Math.min(1, LATO_FOTO_SCARICATA / Math.max(bitmap.width, bitmap.height));
+    // IL LATO SI CHIEDE, e non e' pignoleria: il listino acquisti ha le
+    // foto grandi il doppio, e scaricate a 120 px dentro un quadrato da
+    // 60 punti si vedono sgranate. Chi non lo passa resta a 120 com'era.
+    const scala = Math.min(1, latoPx / Math.max(bitmap.width, bitmap.height));
     tela.width = Math.max(1, Math.round(bitmap.width * scala));
     tela.height = Math.max(1, Math.round(bitmap.height * scala));
     const ctx = tela.getContext("2d");
@@ -156,7 +159,7 @@ export function raggruppaPerReparto(righe) {
 // il suo caricatore con la cache: se lo passa si usa quello, altrimenti
 // ci si arrangia qui.
 let _pdfLibLocale = null;
-async function caricaPdfLibLocale() {
+export async function caricaPdfLibLocale() {
   if (!_pdfLibLocale) {
     const pdfLib = await import("pdf-lib");
     _pdfLibLocale = { PDFDocument: pdfLib.PDFDocument, StandardFonts: pdfLib.StandardFonts, rgb: pdfLib.rgb };
@@ -168,8 +171,8 @@ async function caricaPdfLibLocale() {
 // minuti di attesa: ogni foto e' un viaggio fino al sito e ritorno, e
 // stare in fila non serve a niente. Otto insieme tengono occupata la rete
 // senza sommergere il ponte.
-const INSIEME = 8;
-async function inParallelo(elementi, quanti, lavoro) {
+export const INSIEME = 8;
+export async function inParallelo(elementi, quanti, lavoro) {
   let prossimo = 0;
   async function operaio() {
     while (prossimo < elementi.length) {

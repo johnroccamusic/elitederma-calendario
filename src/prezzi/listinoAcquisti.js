@@ -1,0 +1,90 @@
+// IL LISTINO ACQUISTI: le regole, senza niente che si disegni.
+//
+// Il titolare: «mi devi fare una nuova area in magazzino/shop che si
+// chiama listino acquisti, che è un listino con immagini nome del
+// prodotto e prezzo di acquisto di ogni prodotto, divisi per categorie
+// come tutti gli altri listini, con un flag che se attivato esclude o la
+// categoria o il prodotto e un tasto per generare un pdf. In questo
+// listino le immagini sono grandi il doppio del solito.»
+//
+// Le righe arrivano da `v_prezzi_listini`, la stessa vista di tutti gli
+// altri listini: il costo di un kit è la somma della sua distinta e lo fa
+// il database, non il browser. Un secondo conto qui direbbe un costo
+// diverso da quello che il listino rivenditori usa per i prezzi.
+import { BLOCCHI } from "./dati.js";
+
+// DUE ESCLUSIONI, DUE CHIAVI, e sono separate dalle esclusioni dell'altro
+// listino: «fuori dal listino rivenditori» e «fuori dal listino acquisti»
+// sono due decisioni diverse, e una chiave sola vorrebbe dire che
+// escludere un reparto di là lo toglie anche di qua.
+export const CHIAVE_REPARTI_ESCLUSI_ACQUISTI = "listino_acquisti_reparti_esclusi";
+export const CHIAVE_PRODOTTI_ESCLUSI_ACQUISTI = "listino_acquisti_prodotti_esclusi";
+
+// IL NOME DI UN REPARTO, non il suo numero: è quello che si legge sulla
+// banda, ed è quello che resta leggibile in archivio fra sei mesi. Il
+// numero cambierebbe significato il giorno che qualcuno riordina il menu
+// del sito.
+export function repartoDi(riga) {
+  const n = riga?.blocco_ordine ?? 99;
+  return riga?.blocco || (BLOCCHI.find((b) => b.n === n) || {}).nome || "ALTRI PRODOTTI";
+}
+
+/**
+ * Le righe divise per reparto, nell'ordine del menu del sito.
+ *
+ * Fuori resta UNA cosa sola: il prodotto senza costo d'acquisto. Su un
+ * listino acquisti una riga con un trattino al posto del prezzo non è un
+ * prodotto da ordinare, è un buco — e chi lo legge per confrontare i
+ * fornitori non ha niente da confrontare. Si contano a parte e la pagina
+ * li nomina, invece di farli sparire in silenzio.
+ *
+ * Qui NON si filtra niente di quello che le spunte escludono: le righe
+ * escluse restano in elenco, smorzate, perché da questa pagina si guarda
+ * il catalogo intero e nasconderle vorrebbe dire non poter più togliere
+ * la spunta. È la stessa regola del listino rivenditori del 18/11.
+ */
+export function repartiDelListinoAcquisti(righe) {
+  const perReparto = new Map();
+  (righe || []).forEach((r) => {
+    const nome = repartoDi(r);
+    const ordine = r?.blocco_ordine ?? 99;
+    if (!perReparto.has(nome)) perReparto.set(nome, { nome, ordine, righe: [] });
+    perReparto.get(nome).righe.push(r);
+  });
+  return [...perReparto.values()]
+    .sort((a, b) => a.ordine - b.ordine || String(a.nome).localeCompare(String(b.nome), "it"))
+    .map((rep) => ({
+      ...rep,
+      righe: [...rep.righe].sort((a, b) => String(a.nome).localeCompare(String(b.nome), "it")),
+      // quanti di questo reparto hanno davvero un costo: è il numero che
+      // finirebbe nel PDF, e la banda lo dice
+      conCosto: rep.righe.filter((r) => haCosto(r)).length,
+    }));
+}
+
+export function haCosto(riga) {
+  const c = Number(riga?.costo_acquisto);
+  return Number.isFinite(c) && c > 0;
+}
+
+/**
+ * Che cosa finisce nel PDF: tutto quello che ha un costo, tranne i
+ * reparti esclusi e i prodotti esclusi.
+ *
+ * È UNA FUNZIONE SOLA perché da lei passano il PDF, il conteggio scritto
+ * in pagina e il tasto che si accende: tre filtri scritti a parte
+ * direbbero tre numeri diversi sullo stesso listino, e quello sbagliato
+ * sarebbe sempre quello che si guarda.
+ */
+export function righeDelPdfAcquisti(righe, { reparti = [], prodotti = [] } = {}) {
+  const fuoriReparto = new Set(reparti);
+  const fuoriProdotto = new Set(prodotti);
+  return (righe || []).filter((r) =>
+    haCosto(r) && !fuoriReparto.has(repartoDi(r)) && !fuoriProdotto.has(r.id));
+}
+
+/** Quanto vale, a costo, quello che sta per essere stampato. */
+export function totaleACosto(righe) {
+  const somma = (righe || []).reduce((s, r) => s + (Number(r.costo_acquisto) || 0), 0);
+  return Math.round(somma * 100) / 100;
+}

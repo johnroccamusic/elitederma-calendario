@@ -1571,6 +1571,96 @@ calendario in una prova è una prova con una scadenza** — e questa scadeva
 un'ora al giorno, che è il modo peggiore: rossa solo per chi lavora di
 notte.
 
+### «Listino acquisti»: foto grandi il doppio, nome e prezzo di acquisto (02/12/2026)
+
+Il titolare: «mi devi fare una nuova area in magazzino/shop che si chiama
+listino acquisti, che è un listino con immagini nome del prodotto e
+prezzo di acquisto di ogni prodotto, divisi per categorie come tutti gli
+altri listini, con un flag che se attivato esclude o la categoria o il
+prodotto e un tasto per generare un pdf. In questo listino le immagini
+sono grandi il doppio del solito».
+
+Tessera **«Listino acquisti»** in Gestione magazzino e shop, accanto agli
+altri tre listini (`src/prezzi/PaginaListinoAcquisti.jsx`).
+
+**NON PORTA NESSUN CONTO SUO.** Le righe arrivano da `v_prezzi_listini`,
+la stessa vista di tutti gli altri listini: il costo di un kit è la somma
+della sua distinta e lo fa il database. Un secondo conto in pagina
+direbbe un costo diverso da quello su cui il listino rivenditori calcola
+i prezzi — ed è il difetto che questo progetto ha già pagato tre volte.
+
+**Misurato prima di costruire:** 196 prodotti in listino, **tutti e 196
+con il costo d'acquisto**, 195 con la foto, nessun kit con la distinta
+incompleta. Quindi oggi il foglio esce pieno; il caso del prodotto senza
+costo è coperto lo stesso, perché un domani ce ne sarà uno.
+
+**LE FOTO SONO GRANDI IL DOPPIO, e non basta ingrandire il quadrato.** Il
+listino rivenditore le ha in 30 punti, qui in **60**; in pagina le altre
+liste di prodotti (kit, logistica, raccolta) le tengono in 34, qui in
+**68**. Ma una foto scaricata a 120 px dentro il doppio dello spazio si
+vede **sgranata**: `fotoPerPdf` adesso accetta il lato in pixel e questo
+listino chiede **240**. Chi non lo passa resta a 120 com'era.
+
+**DUE ESCLUSIONI, DUE LISTE, DUE CHIAVI PROPRIE.** I reparti per **nome**
+(`listino_acquisti_reparti_esclusi`), i prodotti per **id**
+(`listino_acquisti_prodotti_esclusi`). Separate da quelle del listino
+rivenditori: «fuori dal listino da consegnare» e «fuori dal listino
+acquisti» sono due decisioni diverse, e una chiave sola vorrebbe dire che
+una spunta di là cambia il foglio di qua — una prova lo inchioda. Il
+reparto si salva per **nome** e non per numero: il numero cambierebbe
+significato il giorno che qualcuno riordina il menu del sito, e
+l'esclusione salvata punterebbe altrove.
+
+**IL FILTRO È UNO SOLO** (`righeDelPdfAcquisti`), e da lui passano il
+PDF, il conteggio scritto in pagina e il tasto che si accende. Tre filtri
+scritti a parte direbbero tre numeri diversi sullo stesso listino, e
+quello sbagliato sarebbe sempre quello che si guarda. **Provata rossa**
+facendo filtrare il PDF per conto suo.
+
+**Un prodotto senza costo d'acquisto resta fuori e si nomina**: su un
+listino acquisti una riga con un trattino al posto del prezzo non è un
+prodotto da ordinare, è un buco — e chi lo legge per confrontare i
+fornitori non ha niente da confrontare. La sua spunta è spenta, perché
+non c'è niente da escludere: è già fuori.
+
+**Le righe escluse restano in elenco, smorzate** (la regola del 18/11):
+nasconderle vorrebbe dire non poter più togliere la spunta. E con il
+reparto escluso le spunte dei suoi prodotti si spengono — due spunte che
+dicono cose diverse sulla stessa riga non si leggono.
+
+**QUESTO FOGLIO PORTA I COSTI, e va detto su ogni pagina.** Il listino
+rivenditori esiste apposta perché i costi non escano mai: una pagina
+staccata da questa pila, senza una riga che dica cos'è, è
+indistinguibile da un listino da consegnare. Il piede scrive in rosso
+**«DOCUMENTO INTERNO · prezzi di acquisto»** su tutte le pagine, e la
+pagina lo dice prima di generare. **Chi lo vede è chi entra in Gestione
+magazzino**, come il «Listino privato» che sta già lì accanto: non è un
+permesso nuovo, è la decisione del titolare del 20/11/2026 («questa area
+è accessibile da tutti coloro che possono accedere a gestione
+magazzino»).
+
+**La carta intestata è quella di sempre** (`intestazione.js`), come gli
+altri tre documenti: due disegni dello stesso marchio si scostano al
+primo ritocco. E la pipeline delle foto è quella del listino rivenditore
+— `fotoPerPdf`, `inParallelo`, `accorcia` sono state **esportate** invece
+che ricopiate.
+
+**Il tasto dice cosa uscirà prima di premerlo**: quanti prodotti, quanti
+reparti fuori, quanti prodotti esclusi, e il **valore a costo** di quello
+che si sta stampando. A zero righe si spegne e lo dice. La ricerca filtra
+quello che si vede e **non** quello che entra nel foglio, e la riga lo
+scrive.
+
+Nessuna migrazione: la pagina legge, e le due esclusioni stanno nella
+cassetta delle impostazioni condivise. Prove in
+`prove/listino-acquisti.test.jsx` (25): le regole e i loro bordi, la
+pagina **montata e le due spunte premute davvero** (compreso il controllo
+che scrivano nella chiave giusta e non in quella dell'altro listino), e
+il **PDF generato per davvero** — con le esclusioni, con un logo
+illeggibile e con un nome pieno di caratteri fuori WinAnsi, che è quello
+che fa fallire pdf-lib a metà strada senza che nessuna prova sulla
+struttura lo veda.
+
 ### Il codice di un rivenditore non ha uno sconto fisso: segue i suoi scaglioni (02/12/2026)
 
 Il titolare, mandando la tabella «5. I riassortimenti» del regolamento:
