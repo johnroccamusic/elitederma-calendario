@@ -45503,6 +45503,66 @@ function codiceSuTuttoIlCatalogo(c) {
     && !(c.categorie_ids || []).length && !(c.prodotti_ids || []).length;
 }
 
+// TUTTI I CODICI, AL BANCO DI CHI AMMINISTRA (02/12/2026).
+//
+// Il titolare: «tutti i codici devono essere visibili e applicabili sul
+// POS di quelli dell'amministrazione, come adesso succede per need30,
+// perche' in quel modo se una rivenditrice chiama telefonicamente
+// Stefano per fare un ordine telefonico, Stefano, o io, o Raf, possono
+// applicare lo sconto al loro carrello».
+//
+// Com'era: la tendina mostrava SOLO i codici senza padrone — oggi uno,
+// `need30`. Gli altri quarantadue validi c'erano e funzionavano, ma
+// bisognava saperne la sigla a memoria e batterla nel campo del codice
+// extra: TG997U, MS468K, AP8C43. Un codice che si puo' usare solo
+// ricordandoselo e' un codice che non si usa — ed e' la stessa famiglia
+// del «POS fisico» del 7/11 e di «Importa pacchetto» del 9/11: la
+// strada c'era e non la trovava nessuno.
+//
+// LE FAMIGLIE SI NOMINANO invece di essere mescolate in un elenco solo.
+// Applicare il referral di una master e applicare il codice con cui
+// compra per se' sono due gesti diversi — cambiano i suoi punti e la
+// sua provvigione — e chi scegli deve leggere quale dei due sta
+// prendendo, non dedurlo da una sigla.
+export const FAMIGLIE_CODICE_BANCO = [
+  { chiave: "tutti", titolo: "Codici per tutti" },
+  { chiave: "aula", titolo: "Codici d'aula — di una classe" },
+  { chiave: "referral", titolo: "Referral personali delle master" },
+  { chiave: "acquisto", titolo: "Acquisto personale di una master" },
+];
+// L'ORDINE DEI CONTROLLI CONTA, e qui si sbaglia in silenzio: un codice
+// d'aula porta ANCHE il master_id di chi tiene quella classe, quindi
+// guardare prima il master farebbe sparire l'intera famiglia dei codici
+// d'aula dentro i referral — con lo sconto di una classe offerto sotto
+// il nome di un referral personale.
+export function famigliaCodiceBanco(c) {
+  if (c?.serie_regole === "acquisto_master") return "acquisto";
+  if (c?.corsi_date_id) return "aula";
+  if (c?.master_id) return "referral";
+  return "tutti";
+}
+// I codici che al banco si scelgono da una tendina: attivi e dentro la
+// loro finestra di validita'.
+//
+// Solo gli ATTIVI, com'era prima: una bozza e' un codice che non e'
+// ancora nato, e proporlo al banco vorrebbe dire pubblicarlo di fatto.
+// Chi ne ha bisogno lo scrive lo stesso nella casella del codice extra.
+export function codiciDaScegliereAlBanco(coupon, oggi) {
+  const ordine = FAMIGLIE_CODICE_BANCO.map((f) => f.chiave);
+  return (coupon || [])
+    .filter((c) => c.codice && c.stato === "attivo"
+      && !(c.valido_da && oggi < c.valido_da)
+      && !(c.valido_fino_a && oggi > c.valido_fino_a))
+    .map((c) => ({ ...c, famiglia: famigliaCodiceBanco(c) }))
+    .sort((a, b) => (ordine.indexOf(a.famiglia) - ordine.indexOf(b.famiglia))
+      // dentro una famiglia comanda la DESCRIZIONE e non la sigla: i
+      // diciassette referral scontano tutti la stessa percentuale, e
+      // l'unica cosa che li distingue e' il nome della master scritto
+      // dentro la descrizione
+      || String(a.descrizione || "").localeCompare(String(b.descrizione || ""))
+      || String(a.codice).localeCompare(String(b.codice)));
+}
+
 // Un corso di needling si riconosce dal NOME. Non dalla categoria: nel
 // database "NEEDLING" sta sotto ESTETICA insieme a laminazione, henne' e
 // extension, quindi la categoria non lo distingue da niente.
@@ -76635,32 +76695,40 @@ export function PaginaPOS({ prodottiShop, categorieProdotti, prodottiCategorie, 
     () => (couponAttivo ? copertureCoupon(couponAttivo, prodottiShop, categorieProdotti, prodottiCategorie) : null),
     [couponAttivo, prodottiShop, categorieProdotti, prodottiCategorie],
   );
-  // I CODICI CHE VALGONO PER TUTTI, in una tendina.
+  // TUTTI I CODICI, in una tendina, per chi amministra.
   //
-  // Un codice d'aula appartiene a una classe e uno di referral a una
-  // master: quelli arrivano da soli o si scrivono. Questi non sono di
-  // nessuno — `need30` e' il 30% sui prodotti da needling, lo stesso per
-  // chiunque lo chieda — e per usarli bisognava sapere il codice a
-  // memoria. Sono pochi e cambiano di rado: starli a cercare e' lavoro
-  // sprecato, e scriverli a memoria e' un modo di sbagliarli.
-  //
-  // Solo gli ATTIVI: una bozza e' un codice che non e' ancora nato, e
-  // proporlo al banco vorrebbe dire pubblicarlo di fatto. Chi ne ha
-  // bisogno lo scrive lo stesso nella casella qui sotto.
-  const couponGenerici = useMemo(() => {
-    const oggi = dataOggiStr();
-    return (coupon || [])
-      .filter((c) => c.codice && !c.master_id && !c.corsi_date_id && c.stato === "attivo"
-        && !(c.valido_da && oggi < c.valido_da) && !(c.valido_fino_a && oggi > c.valido_fino_a))
-      .sort((a, b) => String(a.codice).localeCompare(String(b.codice)));
-  }, [coupon]);
-  const etichettaCouponGenerico = (c) => {
+  // Prima qui c'erano i soli codici senza padrone. Il perche' del cambio
+  // e della divisione in famiglie sta accanto a `codiciDaScegliereAlBanco`.
+  const couponSceglibili = useMemo(() => codiciDaScegliereAlBanco(coupon, dataOggiStr()), [coupon]);
+  // DI CHI E' QUESTO CODICE: senza, i diciassette referral sono
+  // diciassette righe identiche — stessa percentuale e una sigla che non
+  // dice niente a chi la legge al telefono.
+  const etichettaCodiceAlBanco = (c) => {
     const quanto = c.tipo_sconto === "percent" ? `−${numeroFascia(parseNum(c.valore))}%` : `−${fmtEuroErp2(parseNum(c.valore))}`;
     // «solo su certi prodotti» non e' un dettaglio: e' la differenza fra
     // uno sconto che si vede nel totale e uno che non si vede
-    const dove = (c.ambito || "tutto") === "tutto" ? "" : " · solo su certi prodotti";
-    return `${String(c.codice).toUpperCase()} · ${quanto}${dove}`;
+    const dove = codiceSuTuttoIlCatalogo(c) ? "" : " · solo su certi prodotti";
+    // di un codice d'aula si legge LA CLASSE e non la descrizione: due
+    // edizioni dello stesso corso hanno la stessa frase addosso, e la
+    // data e' l'unica cosa che le distingue (la lezione del 05/10/2026)
+    const cd = c.corsi_date_id ? (corsiDate || []).find((x) => x.id === c.corsi_date_id) : null;
+    const chi = cd
+      ? `${corsoById[cd.corso_id]?.nome || "classe"} · ${toTitleCase(locById[cd.location_id]?.nome || "—")} · ${fmtDataCompatta(cd.data_inizio, cd.data_fine)}`
+      : String(c.descrizione || "").trim();
+    // e fino a quando vale: un codice che scade domani va saputo PRIMA
+    // di prometterlo a chi sta al telefono
+    const fino = c.valido_fino_a ? ` · fino al ${fmtData(c.valido_fino_a)}` : "";
+    return `${String(c.codice).toUpperCase()} · ${quanto}${chi ? ` · ${chi}` : ""}${dove}${fino}`;
   };
+  // A CHI VANNO I PUNTI DI QUESTA VENDITA, quando il codice e' di una
+  // master. Non e' un dettaglio tecnico: `v_punti_master_righe`, se
+  // l'operatore non e' una master, attribuisce la vendita leggendo il
+  // `master_id` del codice — quindi applicando TG997U dal banco
+  // dell'ufficio i punti diventano di Tommaso. E' il comportamento
+  // giusto per un referral, e va scritto dove si sceglie.
+  const masterDelCodiceAttivo = couponAttivo?.master_id
+    ? (master || []).find((m) => m.id === couponAttivo.master_id) || null
+    : null;
 
   // UN CODICE VALIDO CHE NON TOCCA NIENTE VA DETTO.
   //
@@ -78657,7 +78725,7 @@ export function PaginaPOS({ prodottiShop, categorieProdotti, prodottiCategorie, 
             Adesso: la cifra inventata sta a sinistra, il codice sta
             sotto, e `couponValore` lo scrivono solo un codice vero o lo
             sconto della classe. */}
-        {puoScontare && couponGenerici.length > 0 && (
+        {puoScontare && couponSceglibili.length > 0 && (
           <div style={{ flex: "1 1 0", minWidth: 0 }}>
             <div style={etichettaSconto}>Codice sconto</div>
             <select
@@ -78665,17 +78733,36 @@ export function PaginaPOS({ prodottiShop, categorieProdotti, prodottiCategorie, 
               disabled={scontoNum > 0 || scontoFieraAttivo || acquistoPersonale || referralPersonaleInUso || !!(scontoCorsoAttivo && couponDellEdizione(corsoPosId))}
               // un codice scritto a mano che non sta in elenco non deve
               // far sembrare la tendina vuota: si mostra com'e'
-              value={couponAttivo && !couponGenerici.some((c) => c.id === couponAttivo.id) ? "__fuori" : (couponCodiceTesto || "")}
+              value={couponAttivo && !couponSceglibili.some((c) => c.id === couponAttivo.id) ? "__fuori" : (couponCodiceTesto || "")}
               onChange={(e) => applicaCodiceCoupon(e.target.value === "__fuori" ? couponCodiceTesto : e.target.value)}
             >
               <option value="">— nessun codice —</option>
-              {couponAttivo && !couponGenerici.some((c) => c.id === couponAttivo.id) && (
+              {couponAttivo && !couponSceglibili.some((c) => c.id === couponAttivo.id) && (
                 <option value="__fuori">{String(couponAttivo.codice).toUpperCase()} · scritto a mano</option>
               )}
-              {couponGenerici.map((c) => (
-                <option key={c.id} value={c.codice}>{etichettaCouponGenerico(c)}</option>
-              ))}
+              {/* raggruppati per famiglia: quarantatre righe in fila
+                  indiana sarebbero un rullo in cui un referral e un
+                  acquisto personale si somigliano */}
+              {FAMIGLIE_CODICE_BANCO.map((f) => {
+                const righe = couponSceglibili.filter((c) => c.famiglia === f.chiave);
+                if (righe.length === 0) return null;
+                return (
+                  <optgroup key={f.chiave} label={f.titolo}>
+                    {righe.map((c) => (
+                      <option key={c.id} value={c.codice}>{etichettaCodiceAlBanco(c)}</option>
+                    ))}
+                  </optgroup>
+                );
+              })}
             </select>
+            {/* dove vanno i punti, quando il codice e' di una master */}
+            {masterDelCodiceAttivo && (
+              <div data-punti-del-codice style={{ ...fontBody, fontSize: 11, color: NOTTE.soffuso, marginTop: 3, lineHeight: 1.45 }}>
+                {couponAttivo?.serie_regole === "acquisto_master"
+                  ? `È il codice con cui ${toTitleCase(masterDelCodiceAttivo.nome || "")} compra per sé: i punti di questa vendita vanno a lei.`
+                  : `I punti di questa vendita vanno a ${toTitleCase(masterDelCodiceAttivo.nome || "")}.`}
+              </div>
+            )}
           </div>
         )}
         {!puoScontare && (

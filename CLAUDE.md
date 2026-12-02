@@ -1571,6 +1571,114 @@ calendario in una prova è una prova con una scadenza** — e questa scadeva
 un'ora al giorno, che è il modo peggiore: rossa solo per chi lavora di
 notte.
 
+### Tutti i codici sconto, al banco di chi amministra (02/12/2026)
+
+Il titolare: «ho creato un codice claudia30, tutti i codici devono
+essere visibili e applicabili sul POS di quelli dell'amministrazione,
+come adesso succede per need30, perché in quel modo se una rivenditrice
+chiama telefonicamente Stefano per fare un ordine telefonico Stefano, o
+io, o Raf, possono applicare lo sconto al loro carrello per far
+risultare al rivenditore quella serie di prodotti».
+
+**`claudia30` NON ESISTE, e questa è la prima metà della risposta.**
+Cercato in tutti e due i posti dove un codice può vivere: in
+`coupon` non c'è (e l'ultimo codice scritto da una persona è `black26`
+del 19/11 — dopo di lui solo il cron dei referral), e sul sito non c'è
+nemmeno — provato col carrello della Store API, lo stesso gesto del
+Black Friday: **«Il codice promozionale "claudia30" non può essere
+applicato perché non esiste»**. Quindi nessuna tendina poteva mostrarlo.
+Sul sito c'è invece **`claudia10`** — 10%, nato il 21/05/2025, 14 usi,
+spesa minima 60 € — e quello è il caso del punto qui sotto.
+
+**UN CODICE NATO SOLO SU WOOCOMMERCE IL POS NON LO PUÒ APPLICARE**, e va
+saputo: sul sito ci sono **281 coupon**, in `coupon` una novantina. Lo
+specchio `woo_coupon` tiene codice, tipo e importo e **non** tiene base
+(netto o lordo), ambito, fasce né spesa minima — cioè proprio le cose da
+cui il banco ricava il prezzo. Applicarne uno da qui vorrebbe dire
+inventargli le regole. **Un codice che deve valere anche al banco si
+crea da Genera Coupon**, che scrive da noi e sul sito nello stesso
+gesto.
+
+**LA TENDINA MOSTRAVA UN CODICE SU QUARANTATRE.** Misurato il
+02/12/2026, i codici attivi e dentro la loro finestra sono **43**: 1
+senza padrone (`need30`), 7 d'aula, 17 referral delle master, 18 di
+acquisto personale. La tendina «Codice sconto» ne offriva **uno**, perché
+chiedeva `!master_id && !corsi_date_id`; gli altri quarantadue
+funzionavano — `trovaCouponPerCodice` li trova — ma solo sapendone la
+sigla a memoria e battendola nel campo del codice extra: TG997U, MS468K,
+AP8C43. **Un codice che si può usare solo ricordandoselo è un codice che
+non si usa**, ed è la stessa famiglia del «POS fisico» del 7/11 e di
+«Importa pacchetto» del 9/11 — la strada c'era e non la trovava nessuno.
+
+**LE FAMIGLIE SI NOMINANO**, e non è decorazione: applicare il referral
+di una master e applicare il codice con cui compra per sé sono due gesti
+con due conseguenze diverse, e chi scegli deve leggere quale dei due sta
+prendendo invece di dedurlo da una sigla. Quattro `optgroup`, in
+quest'ordine: **codici per tutti · codici d'aula · referral personali ·
+acquisto personale di una master**.
+
+**L'ORDINE DEI CONTROLLI È IL PUNTO IN CUI SI SBAGLIA IN SILENZIO:** un
+codice d'aula porta **anche** il `master_id` di chi tiene quella classe,
+quindi guardare prima il master farebbe sparire l'intera famiglia dei
+codici d'aula dentro i referral — lo sconto di una classe offerto sotto
+il nome di un referral personale. `famigliaCodiceBanco` guarda
+`acquisto_master`, poi la classe, poi il master.
+
+Tre cose che la voce dice, perché ognuna è un modo di sbagliare al
+telefono:
+
+- **di chi è il codice.** I diciassette referral scontano tutti il
+  4,38%: senza il nome della master sono diciassette righe identiche.
+  Per questo dentro una famiglia l'ordine è per **descrizione** e non per
+  sigla;
+- **quale classe**, per un codice d'aula — corso, città e date, non la
+  descrizione: due edizioni dello stesso corso hanno la stessa frase
+  addosso, ed è la lezione del 05/10/2026;
+- **fino a quando vale.** Un codice che scade domani va saputo *prima* di
+  prometterlo a chi sta al telefono.
+
+**E DICE A CHI VANNO I PUNTI.** Non è un dettaglio tecnico:
+`v_punti_master_righe`, quando l'operatore non è una master, attribuisce
+la vendita leggendo il `master_id` **del codice** — quindi applicando
+TG997U dal banco dell'ufficio i punti diventano di Tommaso. È il
+comportamento giusto per un referral, e adesso sta scritto dove si
+scegli (`data-punti-del-codice`), con la frase cambiata per il codice di
+acquisto personale, che è un'altra cosa.
+
+**Solo al banco di chi amministra** (`puoScontare`, cioè amministratore e
+programmatore: oggi John, Stefano, Raf, Elena e Chiara da supervisore).
+A una master la tendina non compare, e non è una dimenticanza: il codice
+con cui compra un'altra master non si scegli da lì. Lei ha le sue voci
+in «Opzioni di vendita» — referral, acquisto personale, codici ristretti
+— e il campo del codice extra.
+
+**La bozza resta fuori**, come prima: un codice in bozza non è ancora
+nato, e proporlo al banco vorrebbe dire pubblicarlo di fatto.
+
+Nessuna migrazione, nessun dato toccato. Prove in
+`prove/tutti-i-codici-al-banco.test.jsx` (14): la regola e i suoi bordi
+(il codice d'aula che non diventa referral, l'acquisto personale che
+viene prima, la bozza e le due date fuori finestra), la pagina **montata
+e la tendina scelta per davvero** — i quattro gruppi, il nome della
+master sulla voce, la classe sul codice d'aula, la riga dei punti, e il
+banco di una master dove la tendina non c'è — e **la guardia che rilegge
+`src/App.jsx`**: la condizione di prima non deve tornare. **Provata
+rossa** rimettendola: cadono sei prove, la guardia compresa — e una
+prova che monta la pagina questo guasto non lo vedrebbe, perché il
+componente mostrava fedelmente l'elenco che gli arrivava.
+
+**Una prova del 7/11 è andata rossa, giustamente:** inchiodava la regola
+di prima («il codice di una master non è di tutti») e adesso pretende il
+contrario, con il perché scritto accanto.
+
+**Resta da fare, ed è del titolare:** creare `claudia30` da Genera
+Coupon, perché un codice al 30% non è una riga da scrivere al posto suo
+— sopra la soglia del 10% la percentuale è un **tetto** e ogni prodotto
+sconta quanto il listino rivenditori gli consente (19/11/2026), quindi un
+30% piatto sarebbe una **forzatura** col motivo scritto. E va deciso se
+i codici dei rivenditori che vivono solo sul sito — `claudia10` e gli
+altri — vanno ricreati da noi per poterli applicare al banco.
+
 ### I contanti di ieri si segnano oggi: due giorni di coda sul tasto (30/11/2026)
 
 Seguito immediato del punto qui sopra. Accesa A.C.M. sulle otto classi

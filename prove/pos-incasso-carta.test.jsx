@@ -21,8 +21,9 @@ const CORSO_DATA = {
   data_inizio: oggi, data_fine: oggi, citta: "ROMA",
 };
 
-// due codici: uno generico e attivo, uno di una master. In tendina deve
-// finire solo il primo — quello della master non e' di tutti.
+// tre codici: uno senza padrone, uno di una master, una bozza. Dal
+// 02/12/2026 in tendina ci finiscono tutti e due gli attivi (vedi
+// prove/tutti-i-codici-al-banco.test.jsx); la bozza no.
 const COUPON = [
   { id: "cp1", codice: "need30", valore: "30.00", tipo_sconto: "percent", ambito: "categorie",
     stato: "attivo", master_id: null, corsi_date_id: null, categorie_ids: [64] },
@@ -110,7 +111,7 @@ describe("il POS fisico e' solo dell'amministrazione", () => {
     expect(p.testo()).toContain("Codice sconto extra");
   });
 
-  it("i codici generici si scelgono da una tendina, non si sanno a memoria", async () => {
+  it("i codici si scelgono da una tendina, non si sanno a memoria", async () => {
     const p = await apriBanco("amministratore");
     const tendina = [...p.nodo.querySelectorAll("select")]
       .find((x) => [...x.options].some((o) => o.value === "need30"));
@@ -119,8 +120,13 @@ describe("il POS fisico e' solo dell'amministrazione", () => {
     // il codice porta con se' quanto sconta e che non vale su tutto
     expect(voci.join(" ")).toContain("NEED30 · −30%");
     expect(voci.join(" ")).toContain("solo su certi prodotti");
-    // il codice di una master non e' di tutti, e una bozza non e' nata
-    expect(voci.join(" ")).not.toContain("TG997U");
+    // E CI STA ANCHE IL CODICE DI UNA MASTER, dal 02/12/2026: questa
+    // riga diceva il contrario, e la regola l'ha cambiata il titolare —
+    // «tutti i codici devono essere visibili e applicabili sul POS di
+    // quelli dell'amministrazione». Serve a chi prende al telefono
+    // l'ordine di una rivenditrice.
+    expect(voci.join(" ")).toContain("TG997U");
+    // una bozza invece non e' nata, e quello non e' cambiato
     expect(voci.join(" ")).not.toContain("E10");
   });
 });
