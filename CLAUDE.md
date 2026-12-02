@@ -1750,7 +1750,8 @@ innestato, **in sottoinsieme** (un CJK intero pesa dieci megabyte e un
 listino non si manda per email), e senza quel font il listino esce in
 italiano e inglese **dicendolo**: la pagina lo scrive prima di generare, e
 il risultato porta `cinese: false`. Il font si carica una volta sola dalla
-pagina — va bene **Noto Sans SC** (Google, SIL OFL) — e sta nel secchio
+pagina — **Noto Sans SC Regular statico**, non il variabile, vedi qui
+sotto (Google, SIL OFL) — e sta nel secchio
 pubblico `font-pdf` (migrazione `20261202180000`); in alternativa
 `public/font-cinese.ttf`, che il codice prova per primo. **Pubblico in
 lettura** perché il PDF lo compone il browser: dentro non ci sono dati di
@@ -1814,6 +1815,19 @@ Più di un carattere su cinque, e `烫` manca — cioè il nome del reparto
 contiene. Serve un **Noto Sans SC**, Regular: è quello dei fornitori
 della Cina continentale, e il Thin a 8-9 punti su carta è comunque un
 filo di capello.
+
+**E «Noto Sans SC» DA SOLO NON BASTA: ci vuole il REGOLARE STATICO.** Il
+file variabile di Google (`NotoSansSC[wght].ttf`, 17,8 MB) ha un asse di
+peso che **parte da 100**, e pdf-lib innesta l'**istanza di partenza**:
+quindi copre tutti i 325 caratteri e li stampa **a filo di capello**, che
+su carta a 8-9 punti non si legge. È anche il motivo per cui il file
+caricato si chiamava «Noto Sans TC **Thin**». Quello giusto è
+**`NotoSansSC-Regular.otf`** (8,3 MB, da notofonts/noto-cjk
+`Sans/SubsetOTF/SC/`): `fullName` «Noto Sans SC», `usWeightClass`
+**400**, nessun asse — provato, 0 caratteri senza glifo e il foglio
+riletto per intero, `产品` `采购价` `纹绣机` `睫毛/眉毛烫` `非目录物料`
+tutti pieni. Il PDF pesa 54 KB col font dentro (un CFF si sottoinsieme
+meno del TrueType: 54 KB invece di 5, e non cambia niente).
 
 **LA COPERTURA ADESSO SI CHIEDE, invece di essere data per buona.**
 `cineseSenzaGlifo(fontkit, bytes, testo)` domanda a fontkit carattere
