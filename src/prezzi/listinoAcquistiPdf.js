@@ -269,11 +269,16 @@ export async function creaListinoAcquistiPdf(righe, {
       // peggio di una che manca.
       let yTesto = y - 22;
       pagina.drawText(accorcia(p.nome, normale, 10, larghezzaNome), { x: xNome, y: yTesto, size: 10, font: normale, color: colore(NAVY) });
-      if (p.nome_en) {
+      // SOLO SE E' DIVERSO. Ventinove prodotti su centonovantasei si
+      // chiamano uguale in tutte e tre le lingue — i nomi dei colori
+      // («Arizona», «Nairobi»), che un fornitore cerca esattamente
+      // cosi' — e stamparli tre volte di fila non e' un listino
+      // trilingue, e' una riga ripetuta.
+      if (p.nome_en && p.nome_en !== p.nome) {
         yTesto -= 11;
         pagina.drawText(accorcia(p.nome_en, normale, 8.5, larghezzaNome), { x: xNome, y: yTesto, size: 8.5, font: normale, color: colore(GRIGIO) });
       }
-      if (p.nome_zh && cinese) {
+      if (p.nome_zh && p.nome_zh !== p.nome && cinese) {
         yTesto -= 11;
         scriviCinese(p.nome_zh, xNome, yTesto, 9, GRIGIO);
       }

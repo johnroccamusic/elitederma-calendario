@@ -92,6 +92,32 @@ export async function salvaEscluseAcquisti(chiave, valori) {
   if (error) throw error;
 }
 
+// I NOMI TRADOTTI, letti a parte dalla vista dei listini.
+//
+// `v_prezzi_listini` NON si tocca per aggiungerci due colonne: quella
+// vista decide anche i punti delle master e le provvigioni, e ricrearla
+// per un nome in inglese sarebbe un rischio senza guadagno. Due letture e
+// un accostamento per id costano molto meno.
+export async function leggiNomiTradotti() {
+  const { data, error } = await supabase.from("prodotti_shop")
+    .select("id, nome_en, nome_zh, nome_tradotto_il");
+  if (error) return {};
+  return Object.fromEntries((data || []).map((r) => [r.id, r]));
+}
+
+// Un nome corretto A MANO esce dal conto di quelli da rileggere: e'
+// esattamente cio' che `nome_tradotto_il` serve a dire, quindi si
+// azzera. E si contano le righe cambiate, o una correzione che non ha
+// toccato niente si crederebbe salvata.
+export async function salvaNomeTradotto(prodottoId, campo, valore) {
+  const testo = String(valore || "").trim();
+  const { data, error } = await supabase.from("prodotti_shop")
+    .update({ [campo]: testo || null, nome_tradotto_il: null })
+    .eq("id", prodottoId).select("id");
+  if (error) throw error;
+  if (!data || data.length === 0) throw new Error("nessuna riga cambiata: ricarica la pagina e riprova");
+}
+
 // Un'impostazione qualunque della cassetta condivisa, letta e scritta per
 // chiave: la usano i cambi e la percentuale della spedizione del listino
 // acquisti. `.select` perche' un upsert senza select dice «va bene»

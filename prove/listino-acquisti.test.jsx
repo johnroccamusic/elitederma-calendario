@@ -30,16 +30,29 @@ import {
   INDIRIZZO_CAMBI, FONTE_BCE, FONTE_MANO,
 } from "../src/prezzi/cambi.js";
 import { monta, attendi, clicca, scrivi } from "./aiuto.js";
+import { act } from "react";
+// «focusout» e non «blur»: React ascolta alla radice e blur non bolle,
+// quindi il salvataggio non partirebbe mai e la prova sembrerebbe
+// accusare il codice (lezione del 14/11/2026).
+const act2 = (f) => act(async () => { f(); });
 import { rispondiCon } from "./preparazione.js";
+import fs from "node:fs";
+import path from "node:path";
 
 // quattro prodotti su tre reparti, con i numeri veri del catalogo: uno
 // senza costo (il caso che non deve finire nel foglio) e un kit, il cui
 // costo viene dalla distinta e lo fa il database
 const LISTINO = [
-  { id: "p1", nome: "Arizona", tipo: "semplice", blocco: "PIGMENTI", blocco_ordine: 1, costo_acquisto: 10, foto_url: "https://x/a.jpg" },
-  { id: "p2", nome: "Alaska", tipo: "semplice", blocco: "PIGMENTI", blocco_ordine: 1, costo_acquisto: 12.5, foto_url: null },
-  { id: "p3", nome: "Ago 5 Magnum", tipo: "semplice", blocco: "AGHI", blocco_ordine: 4, costo_acquisto: null, foto_url: "https://x/b.jpg" },
-  { id: "p4", nome: "Kit laminazione", tipo: "bundle", blocco: "LAMINAZIONE", blocco_ordine: 7, costo_acquisto: 98.34, foto_url: "https://x/c.jpg" },
+  // «Arizona» è un nome di colore: si chiama uguale in tutte e tre le
+  // lingue, ed è la traduzione giusta — un fornitore lo cerca così
+  { id: "p1", nome: "Arizona", tipo: "semplice", blocco: "PIGMENTI", blocco_ordine: 1, costo_acquisto: 10, foto_url: "https://x/a.jpg",
+    nome_en: "Arizona", nome_zh: "Arizona", nome_tradotto_il: "2026-12-02T10:00:00Z" },
+  { id: "p2", nome: "Alaska", tipo: "semplice", blocco: "PIGMENTI", blocco_ordine: 1, costo_acquisto: 12.5, foto_url: null,
+    nome_en: "Alaska", nome_zh: "Alaska", nome_tradotto_il: null },
+  { id: "p3", nome: "Ago 5 Magnum", tipo: "semplice", blocco: "AGHI", blocco_ordine: 4, costo_acquisto: null, foto_url: "https://x/b.jpg",
+    nome_en: "5 Magnum Needle", nome_zh: "5 排针", nome_tradotto_il: null },
+  { id: "p4", nome: "Kit laminazione", tipo: "bundle", blocco: "LAMINAZIONE", blocco_ordine: 7, costo_acquisto: 98.34, foto_url: "https://x/c.jpg",
+    nome_en: "Lash Lift Kit", nome_zh: "睫毛烫套装", nome_tradotto_il: "2026-12-02T10:00:00Z" },
 ];
 
 describe("le regole del listino acquisti", () => {
@@ -284,6 +297,40 @@ describe("il font cinese", () => {
   });
 });
 
+
+describe("ogni singolo prodotto nelle tre lingue", () => {
+  // Il titolare, guardando il listino appena fatto trilingue: «vedo i
+  // titoli multi lingua ma non ogni singolo prodotto».
+  it("il nome tradotto si legge sotto quello italiano, e si corregge lì", async () => {
+    const p = await pagina();
+    const en = p.nodo.querySelector('[data-nome-en="Kit laminazione"]');
+    const zh = p.nodo.querySelector('[data-nome-zh="Kit laminazione"]');
+    expect(en.value).toBe("Lash Lift Kit");
+    expect(zh.value).toBe("睫毛烫套装");
+  });
+
+  it("correggendone uno, si salva e esce dal conto di quelli da rileggere", async () => {
+    const p = await pagina();
+    const en = p.nodo.querySelector('[data-nome-en="Kit laminazione"]');
+    await scrivi(en, "Eyelash Lamination Kit");
+    await act2(() => en.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true })));
+    await attendi(150);
+    const scritta = [...scritte].reverse().find((x) => x && x.nome_en === "Eyelash Lamination Kit");
+    expect(scritta, "la correzione è stata scritta").toBeTruthy();
+    // `nome_tradotto_il` si azzera: è esattamente ciò che quella data
+    // serve a dire — «questo nome non l'ha ancora riletto nessuno»
+    expect(scritta.nome_tradotto_il).toBe(null);
+  });
+
+  it("e la pagina dice quanti nomi non ha ancora riletto nessuno", async () => {
+    const p = await pagina();
+    const avviso = p.nodo.querySelector("[data-da-rileggere]");
+    expect(avviso.getAttribute("data-da-rileggere")).toBe("2");
+    expect(p.nodo.querySelector('[data-tradotto-auto="Arizona"]')).toBeTruthy();
+    expect(p.nodo.querySelector('[data-tradotto-auto="Alaska"]'), "già riletto").toBeFalsy();
+  });
+});
+
 describe("le immagini sono grandi il doppio del solito", () => {
   it("nel PDF il quadrato è 60, il doppio dei 30 del listino rivenditore", () => {
     expect(LATO_FOTO).toBe(60);
@@ -304,6 +351,7 @@ function database(extra = {}) {
   return rispondiCon({
     "/auth/v1/user": { id: "u1" },
     "v_prezzi_listini": LISTINO,
+    "prodotti_shop": (corpo) => { if (corpo) scritte.push(corpo); return corpo ? [{ id: "p1" }] : LISTINO.map((r) => ({ id: r.id, nome_en: r.nome_en, nome_zh: r.nome_zh, nome_tradotto_il: r.nome_tradotto_il })); },
     "impostazioni_layout_tabelle": (corpo) => { if (corpo) scritte.push(corpo); return corpo ? [{ chiave: "x" }] : []; },
     "intestazione_societa": { nome: "Elitederma" },
     ...extra,
@@ -563,6 +611,17 @@ describe("il PDF esce davvero", () => {
     const r = await creaListinoAcquistiPdf(LISTINO, { ...opzioni, fontCinese: new TextEncoder().encode("<!doctype html>") });
     expect(r.cinese).toBe(false);
     expect(String.fromCharCode(...r.bytes.slice(0, 5))).toBe("%PDF-");
+  });
+
+  it("un nome uguale in tutte le lingue non si stampa tre volte", () => {
+    // pdf-lib comprime i flussi di testo, quindi quello che ha disegnato
+    // non si rilegge dai byte: questa regola la tiene una GUARDIA sul
+    // sorgente. Ventinove prodotti su centonovantasei si chiamano uguale
+    // in tutte e tre le lingue — i nomi dei colori — e stamparli tre
+    // volte di fila non è un listino trilingue, è una riga ripetuta.
+    const sorgente = fs.readFileSync(path.join(process.cwd(), "src", "prezzi", "listinoAcquistiPdf.js"), "utf8");
+    expect(sorgente).toContain("p.nome_en && p.nome_en !== p.nome");
+    expect(sorgente).toContain("p.nome_zh && p.nome_zh !== p.nome");
   });
 
   it("un logo illeggibile non ferma il foglio", async () => {

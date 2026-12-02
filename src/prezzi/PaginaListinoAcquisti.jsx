@@ -21,6 +21,7 @@ import { NAVY, CREAM_BORDER, BG, MUTED, GOLD, fontBody, stileTitoloPagina, input
 import { Button, TastoLivelloPrecedente } from "../ui/base.jsx";
 import {
   leggiListino, leggiEscluseAcquisti, salvaEscluseAcquisti, leggiImpostazione, salvaImpostazione,
+  leggiNomiTradotti, salvaNomeTradotto,
 } from "./dati.js";
 import {
   CHIAVE_REPARTI_ESCLUSI_ACQUISTI, CHIAVE_PRODOTTI_ESCLUSI_ACQUISTI,
@@ -68,8 +69,10 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
     let vivo = true;
     (async () => {
       try {
-        const r = await leggiListino();
-        if (vivo) setRighe(r || []);
+        // le due letture insieme: la vista dei listini non porta i nomi
+        // tradotti (vedi `leggiNomiTradotti`), si accostano per id
+        const [r, tradotti] = await Promise.all([leggiListino(), leggiNomiTradotti()]);
+        if (vivo) setRighe((r || []).map((x) => ({ ...x, ...(tradotti[x.id] || {}) })));
       } catch (e) {
         if (vivo) { setRighe([]); setErrore(`Non sono riuscito a leggere il listino: ${e?.message || e}`); }
       }
@@ -108,6 +111,23 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
     try { await salvaEscluseAcquisti(CHIAVE_PRODOTTI_ESCLUSI_ACQUISTI, nuovi); }
     catch (e) { setErrore(`Non sono riuscito a salvare l'esclusione: ${e?.message || e}`); }
   }
+  // UNA TRADUZIONE SI CORREGGE DOVE SI LEGGE. La scrittura aggiorna
+  // anche la riga in pagina: senza, la casella tornerebbe al valore di
+  // prima appena perde il fuoco, e sembrerebbe che il salvataggio non
+  // abbia funzionato.
+  async function correggiNome(riga, campo, valore) {
+    const testo = String(valore || "").trim();
+    if (testo === String(riga[campo] || "")) return;
+    try {
+      await salvaNomeTradotto(riga.id, campo, testo);
+      setRighe((tutte2) => (tutte2 || []).map((x) => (x.id === riga.id
+        ? { ...x, [campo]: testo || null, nome_tradotto_il: null } : x)));
+      setErrore("");
+    } catch (e) {
+      setErrore(`Non sono riuscito a salvare la traduzione: ${e?.message || e}`);
+    }
+  }
+
   async function cambiaSpedizione(nuovi) {
     setSenzaSpedizione(nuovi); setEsito("");
     try { await salvaEscluseAcquisti(CHIAVE_SENZA_SPEDIZIONE_ACQUISTI, nuovi); }
@@ -215,6 +235,10 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
   const monete = useMemo(() => moneteDisponibili(cambi), [cambi]);
   const fuoriSpedizione = useMemo(() => new Set(senzaSpedizione), [senzaSpedizione]);
   const senzaCosto = useMemo(() => tutte.filter((r) => !haCosto(r)), [tutte]);
+  // QUANTI NOMI NON LI HA ANCORA RILETTI NESSUNO. Non e' una curiosita':
+  // questo foglio va a un fornitore, e una riga tradotta male che nessuno
+  // ha guardato e' un ordine sbagliato.
+  const daRileggere = useMemo(() => tutte.filter((r) => r.nome_tradotto_il), [tutte]);
   const filtro = cerca.trim().toLowerCase();
 
   async function generaPdf() {
@@ -279,6 +303,12 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
             {/* UN PRODOTTO SENZA COSTO NON SI STAMPA, e si dice quale:
                 su un listino acquisti una riga con un trattino al posto
                 del prezzo non è un prodotto da ordinare, è un buco. */}
+            {daRileggere.length > 0 && (
+              <div data-da-rileggere={daRileggere.length} style={{ color: "#8A6D1D", marginTop: 4 }}>
+                <b>{daRileggere.length}</b> {daRileggere.length === 1 ? "nome è stato tradotto" : "nomi sono stati tradotti"} in automatico e non {daRileggere.length === 1 ? "l’ha" : "li ha"} ancora riletti nessuno.
+                Correggili qui sotto: basta scriverci sopra, e quella riga esce da questo conto.
+              </div>
+            )}
             {senzaCosto.length > 0 && (
               <div data-senza-costo={senzaCosto.length} style={{ color: ROSSO, marginTop: 4 }}>
                 {senzaCosto.length === 1 ? "Un prodotto non ha" : `${senzaCosto.length} prodotti non hanno`} il costo d’acquisto in anagrafica, quindi {senzaCosto.length === 1 ? "resta" : "restano"} fuori:{" "}
@@ -474,6 +504,25 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
                     </div>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ ...fontBody, fontSize: 14, color: NAVY, fontWeight: 600, overflowWrap: "anywhere" }}>{r.nome}</div>
+                      {/* LE DUE TRADUZIONI, DOVE SI LEGGONO. Si correggono
+                          scrivendoci sopra: una casella che si salva
+                          uscendo, come il nome di un pacchetto — non c’è
+                          niente da confermare, ed è una parola. */}
+                      <input data-nome-en={r.nome} defaultValue={r.nome_en || ""} key={`en-${r.id}-${r.nome_en || ""}`}
+                        onBlur={(e) => correggiNome(r, "nome_en", e.target.value)}
+                        placeholder="nome in inglese"
+                        style={{ ...fontBody, fontSize: 11.5, color: MUTED, border: "none", borderBottom: `1px dashed ${CREAM_BORDER}`,
+                          background: "transparent", padding: "1px 0", width: "100%", outline: "none" }} />
+                      <input data-nome-zh={r.nome} defaultValue={r.nome_zh || ""} key={`zh-${r.id}-${r.nome_zh || ""}`}
+                        onBlur={(e) => correggiNome(r, "nome_zh", e.target.value)}
+                        placeholder="nome in cinese"
+                        style={{ ...fontBody, fontSize: 12, color: MUTED, border: "none", borderBottom: `1px dashed ${CREAM_BORDER}`,
+                          background: "transparent", padding: "1px 0", width: "100%", outline: "none" }} />
+                      {r.nome_tradotto_il && (
+                        <div data-tradotto-auto={r.nome} style={{ ...fontBody, fontSize: 10, color: "#8A6D1D" }}>
+                          tradotto in automatico · da rileggere
+                        </div>
+                      )}
                       {r.tipo === "bundle" && (
                         <div style={{ ...fontBody, fontSize: 11, color: MUTED }}>kit · costo dalla distinta</div>
                       )}

@@ -1664,14 +1664,46 @@ coincidono. Titolo, intestazioni, reparti e piede in italiano, inglese e
 cinese (`listinoAcquistiLingue.js`); un reparto che non è nel dizionario
 resta in italiano — è meglio di un buco, e si vede, quindi si aggiunge.
 
-**IL NOME DEL PRODOTTO NON SI TRADUCE, ed è una cosa da sapere.** In
-anagrafica c'è un nome solo. Tradurne centonovantasei su un foglio che va
-a un fornitore vorrebbe dire scrivere al posto di chi vende, e metà di
-quei nomi sono marchi («Arizona», «Gold Master 1RL») che non si traducono
-affatto. Il PDF ha **il posto** dove quelle traduzioni compariranno
-(`nome_en`, `nome_zh`): quattro righe e nessuna colonna nuova in
-`prodotti_shop`, perché una colonna che sembra viva e non lo è è peggio
-di una che manca.
+**E POI ANCHE OGNI SINGOLO PRODOTTO** (stesso giorno, guardando il
+risultato: «vedo i titoli multi lingua ma non ogni singolo prodotto»).
+Vero: la cornice era tradotta e i nomi no, perché in anagrafica ce n'era
+uno solo. Adesso `prodotti_shop` ha **`nome_en`** e **`nome_zh`**
+(migrazione `20261202190000`), e sono **piene: 196 su 196**.
+
+**LA REGOLA DELLA TRADUZIONE: si traduce quello che DESCRIVE, si lascia
+quello che NOMINA.** «Colla Ultra Clear 10ml» diventa «Ultra Clear Glue
+10ml» e «Ultra Clear 睫毛胶 10毫升»; «Arizona» resta **Arizona** in tutte
+e tre le lingue, perché è il nome stampato sulla boccetta e un fornitore
+cinese cerca esattamente quella parola — tradurlo lo confonderebbe. Sono
+**29 su 196** i nomi uguali in tutte e tre le lingue, e sono segnati
+come tradotti apposta: «vuoto» e «non c'è niente da tradurre» sono due
+cose diverse, e lasciarli vuoti li renderebbe indistinguibili da quelli
+che nessuno ha ancora guardato.
+
+**E UN NOME UGUALE NON SI STAMPA TRE VOLTE:** il PDF scrive la
+traduzione solo se è **diversa** dall'italiano. Tre righe identiche di
+fila non sono un listino trilingue, sono una riga ripetuta. La regola la
+tiene una **guardia sul sorgente**, perché pdf-lib comprime i flussi di
+testo e quello che ha disegnato non si rilegge dai byte.
+
+**`nome_tradotto_il` È LA COLONNA CHE CONTA DI PIÙ**, e non è una data
+per curiosità: dice che quel nome **l'ha scritto una traduzione
+automatica e non una persona**. Questo foglio va a un fornitore, e una
+riga tradotta male che nessuno ha riletto è un ordine sbagliato. La
+pagina scrive quanti sono, ogni riga lo dice («tradotto in automatico ·
+da rileggere»), e **correggendone uno a mano la data si azzera**: quella
+riga esce dal conto.
+
+**Le due traduzioni si correggono DOVE SI LEGGONO**, due caselle sotto il
+nome che si salvano uscendo — come il nome di un pacchetto: non c'è
+niente da confermare, ed è una parola. La scrittura conta le righe
+cambiate, o una correzione che non ha toccato niente si crederebbe
+salvata.
+
+**`v_prezzi_listini` NON è stata toccata** per aggiungerci due colonne:
+quella vista decide anche i **punti delle master e le provvigioni**, e
+ricrearla per un nome in inglese sarebbe un rischio senza guadagno. I
+nomi tradotti si leggono con una seconda query e si accostano per id.
 
 **I CAMBI SE LI PRENDE DA SOLO, OGNI GIORNO** (chiesto subito dopo: «i
 cambi rilevi ogni giorno quelli aggiornati»). La fonte sono i **cambi di
@@ -1757,7 +1789,7 @@ regaliamo».
 
 Migrazione `20261202180000_il_font_cinese_del_listino_acquisti.sql` (il
 solo secchio del font, rollback dentro; nessun dato toccato). Prove in
-`prove/listino-acquisti.test.jsx` (62): le regole e i loro bordi, la
+`prove/listino-acquisti.test.jsx` (66): le regole e i loro bordi, la
 pagina **montata e le due spunte premute davvero** (compreso il controllo
 che scrivano nella chiave giusta e non in quella dell'altro listino), e
 il **PDF generato per davvero** — con le esclusioni, con un logo
