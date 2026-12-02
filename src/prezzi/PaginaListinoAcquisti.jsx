@@ -67,6 +67,10 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
   // Si guarda PRIMA di generare: scoprirlo aprendo il foglio vuol dire
   // scoprirlo dopo averlo mandato a un fornitore.
   const [copertura, setCopertura] = useState(null);
+  // «app» = il font che l'app si porta dietro, «secchio» = uno caricato
+  // a mano. Serve a non offrire una sostituzione che non cambierebbe
+  // niente: il file dell'app viene letto per primo.
+  const [fontDa, setFontDa] = useState(null);
   const [caricandoFont, setCaricandoFont] = useState(false);
   const [cerca, setCerca] = useState("");
   const [generando, setGenerando] = useState(false);
@@ -103,7 +107,11 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
     // IL FONT SI CERCA SUBITO, perche' la pagina deve poter dire PRIMA di
     // generare se il cinese uscira' o no: scoprirlo aprendo il PDF
     // vorrebbe dire mandarlo a un fornitore e accorgersene dopo.
-    caricaFontCinese(supabase).then((b2) => { if (vivo) setFontCinese(b2 || false); });
+    caricaFontCinese(supabase).then((f) => {
+      if (!vivo) return;
+      setFontCinese(f?.bytes || false);
+      setFontDa(f?.origine || null);
+    });
     return () => { vivo = false; };
   }, []);
 
@@ -448,7 +456,7 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
                   style={{ flex: "1 1 320px", ...fontBody, fontSize: 12.5, lineHeight: 1.5,
                     color: !copertura || !copertura.mancanti.length ? "#2E7D32" : (copertura.linguaSbagliata ? "#B3261E" : "#8A6D1D"),
                     fontWeight: 700 }}>
-                  {!copertura ? "Font cinese caricato." : copertura.linguaSbagliata ? (
+                  {!copertura ? (fontDa === "app" ? "Font cinese: è dentro l’app." : "Font cinese caricato.") : copertura.linguaSbagliata ? (
                     <>
                       <b>Questo font è della lingua sbagliata.</b> Non sa disegnare {copertura.mancanti.length} caratteri
                       che su questo foglio ci sono per forza — {copertura.mancanti.slice(0, 10).join(" ")} — e sono nelle
@@ -463,14 +471,21 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
                       ({copertura.mancanti.slice(0, 10).join(" ")}) che stanno in {copertura.quantiNomi} nomi
                       di prodotto: lì il cinese esce con un buco. La cornice del foglio è a posto.
                     </>
+                  ) : fontDa === "app" ? (
+                    <>Il cinese esce: il font (<b>Noto Sans SC</b>) è dentro l’app e copre tutti i caratteri di questo foglio. Non c’è niente da caricare.</>
                   ) : (
                     <>Font cinese caricato: il PDF esce in italiano, inglese e cinese.</>
                   )}
                 </span>
                 {/* SI PUO' SOSTITUIRE, e prima no: il tasto compariva solo
                     quando il font mancava, quindi con un font sbagliato
-                    caricato non c'era modo di cambiarlo da qui. */}
-                <label style={{ display: "inline-block", background: copertura?.linguaSbagliata ? "#B3261E" : "#fff",
+                    caricato non c'era modo di cambiarlo da qui.
+                    MA NON QUANDO IL FONT E' QUELLO DELL'APP: il
+                    caricamento scrive nel secchio, che il file dell'app
+                    copre perche' viene letto per primo — quindi sarebbe
+                    un tasto che non puo' riuscire, cioe' peggio di un
+                    tasto che manca (la regola del 25/11/2026). */}
+                {fontDa !== "app" && <label style={{ display: "inline-block", background: copertura?.linguaSbagliata ? "#B3261E" : "#fff",
                   color: copertura?.linguaSbagliata ? "#fff" : NAVY, border: `1px solid ${copertura?.linguaSbagliata ? "#B3261E" : NAVY}`,
                   borderRadius: 10, padding: "8px 13px", cursor: caricandoFont ? "default" : "pointer",
                   ...fontBody, fontWeight: 700, fontSize: 12.5, opacity: caricandoFont ? 0.6 : 1 }}>
@@ -478,7 +493,7 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
                   <input type="file" accept=".ttf,.otf,font/ttf,font/otf" data-sostituisci-font disabled={caricandoFont}
                     style={{ display: "none" }}
                     onChange={(e) => { caricaIlFont(e.target.files?.[0]); e.target.value = ""; }} />
-                </label>
+                </label>}
               </>
             ) : (
               <>

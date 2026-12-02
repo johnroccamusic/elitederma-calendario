@@ -1749,9 +1749,9 @@ serie di pdf-lib sono **WinAnsi**: un carattere cinese disegnato con loro
 innestato, **in sottoinsieme** (un CJK intero pesa dieci megabyte e un
 listino non si manda per email), e senza quel font il listino esce in
 italiano e inglese **dicendolo**: la pagina lo scrive prima di generare, e
-il risultato porta `cinese: false`. Il font si carica una volta sola dalla
-pagina — **Noto Sans SC Regular statico**, non il variabile, vedi qui
-sotto (Google, SIL OFL) — e sta nel secchio
+il risultato porta `cinese: false`. Il font **sta nell'app**
+(`public/font-cinese.ttf`, Noto Sans SC Regular statico — non il
+variabile, vedi qui sotto) e come ripiego nel secchio
 pubblico `font-pdf` (migrazione `20261202180000`); in alternativa
 `public/font-cinese.ttf`, che il codice prova per primo. **Pubblico in
 lettura** perché il PDF lo compone il browser: dentro non ci sono dati di
@@ -1815,6 +1815,31 @@ Più di un carattere su cinque, e `烫` manca — cioè il nome del reparto
 contiene. Serve un **Noto Sans SC**, Regular: è quello dei fornitori
 della Cina continentale, e il Thin a 8-9 punti su carta è comunque un
 filo di capello.
+
+**E DAL 02/12/2026 SERA IL FONT STA NELL'APP, non si carica più.** Il
+titolare, messo davanti al foglio bucato: «ma tu che tutto puoi non ti
+puoi scaricare da solo un font cinese?». Scaricarlo sì — è caricarlo nel
+secchio che non posso, perché scrivere lì vuole una sessione e dal
+browser ho solo la chiave pubblica. Ma la terza strada era la migliore e
+non l'avevo presa: **`public/font-cinese.ttf`** (Noto Sans SC Regular,
+7,9 MB, SIL OFL, licenza accanto nel file
+`public/font-cinese-LICENSE.txt`), che il codice prova **per primo**.
+Così non c'è niente da caricare, per nessuno, e **non si può più
+caricare quello sbagliato**. Non pesa sul bundle: `public/` non si
+impacchetta, e quel file lo scarica solo chi genera il listino.
+
+**Il secchio resta come ripiego**, per il giorno in cui servisse un font
+che l'app non ha, e `caricaFontCinese` torna adesso `{ bytes, origine }`
+— `"app"` o `"secchio"`. Due conseguenze volute: la pagina **dice da
+dove viene** il font, e col font dell'app **non offre «Sostituisci»**,
+perché quel tasto scrive nel secchio che il file dell'app copre — un
+tasto che non può riuscire è peggio di un tasto che manca. Quello che
+sta nel secchio oggi (il TC Thin) non viene più letto.
+
+**La guardia è una prova che rilegge `public/font-cinese.ttf`** e pretende
+che sia un font vero e che pesi megabyte: senza, il giorno che quel file
+si perde o al suo posto finisce una pagina HTML il cinese si spegne in
+silenzio, e lo scopre un fornitore. **Provata rossa** togliendo il file.
 
 **E «Noto Sans SC» DA SOLO NON BASTA: ci vuole il REGOLARE STATICO.** Il
 file variabile di Google (`NotoSansSC[wght].ttf`, 17,8 MB) ha un asse di
@@ -1949,7 +1974,7 @@ Migrazioni `20261202180000` (il secchio del font), `20261202190000` (i
 nomi tradotti), `20261202200000` (la vista degli acquisti) e
 `20261202210000` (il controllo 26) — rollback dentro ognuna, nessun dato
 toccato tranne le traduzioni. Prove in
-`prove/listino-acquisti.test.jsx` (79): le regole e i loro bordi, la
+`prove/listino-acquisti.test.jsx` (81): le regole e i loro bordi, la
 pagina **montata e le due spunte premute davvero** (compreso il controllo
 che scrivano nella chiave giusta e non in quella dell'altro listino), e
 il **PDF generato per davvero** — con le esclusioni, con un logo

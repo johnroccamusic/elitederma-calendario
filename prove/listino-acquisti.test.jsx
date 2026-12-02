@@ -550,6 +550,32 @@ describe("la pagina", () => {
     expect(p.nodo.querySelector("[data-carica-font]")).toBeTruthy();
   });
 
+  it("IL FONT STA NELL'APP, ed è un font per davvero", () => {
+    // 02/12/2026: il font e' stato messo in public/ perche' caricarlo a
+    // mano era un passaggio che poteva andare storto, ed era andato
+    // storto -- un Noto Sans TC (tradizionale) al posto di un SC. Questa
+    // prova e' l'unica cosa che impedisce che quel file si perda, o che
+    // al suo posto finisca una pagina HTML: senza, il cinese si
+    // spegnerebbe in silenzio e lo scoprirebbe un fornitore.
+    const f = fs.readFileSync(path.join(process.cwd(), "public", "font-cinese.ttf"));
+    expect(sembraUnFont(new Uint8Array(f))).toBe(true);
+    expect(f.length).toBeGreaterThan(1000000);  // un CJK pesa megabyte: un file piccolo non e' un font cinese
+  });
+
+  it("e col font dell'app non offre una sostituzione che non cambierebbe niente", async () => {
+    // il caricamento scrive nel SECCHIO, che il file dell'app copre
+    // perche' viene letto per primo: un tasto «Sostituisci» li' sarebbe
+    // un tasto che non puo' riuscire
+    // una `Response` vera: il font arriva come BYTE, non come JSON
+    database({ "/font-cinese.ttf": new Response(new Uint8Array([0x00, 0x01, 0x00, 0x00, 9, 9, 9, 9]), { status: 200 }) });
+    const p = await monta(<PaginaListinoAcquisti onBack={() => {}} />);
+    await attendi(200);
+    expect(p.nodo.querySelector("[data-font-cinese]").getAttribute("data-font-cinese")).toBe("si");
+    expect(p.testo()).toContain("è dentro l’app");
+    expect(p.nodo.querySelector("[data-sostituisci-font]")).toBeFalsy();
+    expect(p.nodo.querySelector("[data-carica-font]")).toBeFalsy();
+  });
+
   it("e dice che non è un listino da consegnare", async () => {
     const p = await pagina();
     expect(p.testo()).toContain("Non è un listino da consegnare");

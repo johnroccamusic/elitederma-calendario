@@ -53,7 +53,16 @@ export const FONT_CINESE_SECCHIO = "font-pdf";
 export const FONT_CINESE_FILE = "font-cinese.ttf";
 
 /**
- * I byte del font cinese, o `null` se non c'è.
+ * Il font cinese: `{ bytes, origine }`, o `null` se non c'è.
+ *
+ * DAL 02/12/2026 IL FONT STA NELL'APP (`public/font-cinese.ttf`, Noto
+ * Sans SC Regular, SIL OFL): così non c'è niente da caricare, per
+ * nessuno, e non si può più caricare quello sbagliato — che è già
+ * successo una volta, con un Noto Sans TC che stampava settanta buchi
+ * dentro le parole. Il secchio resta come **ripiego**, per il giorno in
+ * cui servisse un font che l'app non ha; quello che sta lì dentro oggi
+ * non viene più letto, e la pagina lo dice invece di lasciar credere che
+ * caricarne un altro cambi qualcosa.
  *
  * Non lancia mai: un font che non arriva non deve fermare il listino,
  * deve togliergli una lingua e farlo dire.
@@ -65,7 +74,7 @@ export async function caricaFontCinese(supabase) {
     // guarda che siano davvero byte di font e non dell'HTML
     if (r.ok) {
       const bytes = new Uint8Array(await r.arrayBuffer());
-      if (sembraUnFont(bytes)) return bytes;
+      if (sembraUnFont(bytes)) return { bytes, origine: "app" };
     }
   } catch { /* si prova il secchio */ }
   if (!supabase) return null;
@@ -73,7 +82,7 @@ export async function caricaFontCinese(supabase) {
     const { data } = await supabase.storage.from(FONT_CINESE_SECCHIO).download(FONT_CINESE_FILE);
     if (!data) return null;
     const bytes = new Uint8Array(await data.arrayBuffer());
-    return sembraUnFont(bytes) ? bytes : null;
+    return sembraUnFont(bytes) ? { bytes, origine: "secchio" } : null;
   } catch { return null; }
 }
 
