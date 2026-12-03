@@ -1821,6 +1821,17 @@ due. Nessuna prova che monti una pagina l'avrebbe visto — il componente
 mostrava fedelmente quello che gli arrivava, e non gli arrivava niente.
 È la famiglia del 19/11 e del 28/11: **il difetto sta nel collegamento.**
 
+**E L'INTERRUTTORE STA IN CIMA, non in fondo alle impostazioni.** Al
+primo giro l'avevo messo sotto i cambi e sotto il blocco del font — in
+fondo a una colonna di pannelli — e il titolare non l'ha trovato: «avevo
+chiesto che il consumo fosse deflaggabile se non lo voglio». C'era, e
+**un interruttore che non si trova è un interruttore che non c'è**: è la
+stessa lezione del «POS fisico» del 7/11, di «Importa pacchetto» del
+9/11 e dei prezzi corsi dentro la cartella sbagliata. Adesso sta nel
+riquadro che dice **cosa uscirà nel foglio**, cioè dove si decide, e una
+prova inchioda che venga **prima** dei cambi, del font e della
+spedizione.
+
 **L'interruttore non compare se la stima non si può calcolare**: un
 interruttore che accende una colonna di trattini è peggio di un
 interruttore che manca. La scelta si ricorda
@@ -1828,7 +1839,7 @@ interruttore che manca. La scelta si ricorda
 adesso le stesse tabelle di «Calcolo consumi»: la pagina si apre più
 pesante, ed è il prezzo di avere **un solo conto**.
 
-Prove in `prove/stima-consumo-personale.test.jsx` (23): la finestra e i
+Prove in `prove/stima-consumo-personale.test.jsx` (24): la finestra e i
 suoi bordi (febbraio bisestile compreso), oggi preso **locale** e non in
 UTC, le tre basi (corsi, vendite, tutt'e due), il foglio con e senza
 colonna, e la pagina **montata e l'interruttore premuto**. **Provata

@@ -418,6 +418,31 @@ export default function PaginaListinoAcquisti({
         <div style={{ background: BG, border: `1px solid ${GOLD}`, borderRadius: 14, padding: "14px 16px", marginBottom: 18 }}>
           <div data-nel-pdf={nelPdf.length} style={{ ...fontBody, fontSize: 13.5, color: NAVY, lineHeight: 1.6 }}>
             Il PDF conterrà <b>{nelPdf.length}</b> prodotti su {tutte.length}, per un totale, ai prezzi di questo foglio, di <b>€ {euroIt(totaleACosto(nelPdf, opzioniPrezzo))}</b>.
+            {/* L'INTERRUTTORE DELLA COLONNA STA QUI, non in fondo alle
+                impostazioni. Al primo giro l'avevo messo sotto i cambi e
+                sotto il blocco del font — in fondo a una colonna di
+                pannelli — e il titolare non l'ha trovato: «avevo chiesto
+                che il consumo fosse deflaggabile se non lo voglio».
+                C'era, e un interruttore che non si trova è un
+                interruttore che non c'è. Il posto giusto è questo:
+                il riquadro dove si legge COSA uscirà nel foglio, cioè
+                dove si decide. */}
+            {sipuoStimare && (
+              <label style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer", marginTop: 8 }}>
+                <input type="checkbox" data-con-stima checked={conStima}
+                  onChange={(e) => cambiaStima(e.target.checked)}
+                  style={{ width: 20, height: 20, marginTop: 1, accentColor: NAVY, flex: "0 0 auto" }} />
+                <span style={{ ...fontBody, fontSize: 13.5, color: NAVY, lineHeight: 1.5 }}>
+                  <b>Stima consumo personale</b> — quanti pezzi di ogni prodotto consumiamo in un anno e quanto costano.
+                  {" "}
+                  <span style={{ color: MUTED }}>
+                    Togli la spunta e la colonna sparisce, dalla pagina e dal foglio.
+                    {" "}Accesa, <b>la legge anche il fornitore</b>: il PDF scrive che sono i nostri consumi, non una previsione di vendita.
+                  </span>
+                </span>
+              </label>
+            )}
+
             {stima && (stima.errore || !stima.stime.size) && (
               <div data-stima-vuota style={{ color: ROSSO, marginTop: 4 }}>
                 <b>La stima del consumo personale non è uscita</b>
@@ -611,30 +636,6 @@ export default function PaginaListinoAcquisti({
               </>
             )}
           </div>
-
-          {/* LA COLONNA «STIMA CONSUMO PERSONALE», che si spegne.
-              03/12/2026: «una colonna disattivabile», e «si voglio
-              dargli l'informazione» — quindi quando è accesa la colonna
-              va anche nel PDF, cioè nel foglio che legge il fornitore.
-              Se i dati per calcolarla non ci sono, l'interruttore non
-              compare: accendere una colonna di trattini è peggio. */}
-          {sipuoStimare && (
-            <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${CREAM_BORDER}` }}>
-              <label style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer" }}>
-                <input type="checkbox" data-con-stima checked={conStima}
-                  onChange={(e) => cambiaStima(e.target.checked)}
-                  style={{ width: 18, height: 18, marginTop: 2, accentColor: NAVY, flex: "0 0 auto" }} />
-                <span style={{ ...fontBody, fontSize: 12.5, color: NAVY, lineHeight: 1.5 }}>
-                  <b>Stima consumo personale</b> — quanti pezzi di ogni prodotto consumiamo in un anno, e quanto costano ai prezzi di questo foglio.
-                  {" "}
-                  <span style={{ color: MUTED }}>
-                    Il conto è quello di «Calcolo consumi»: corsi a calendario più il ritmo dell’ultimo anno, più le vendite.
-                    Accesa, <b>la colonna va anche nel PDF</b> — quindi la legge il fornitore, e il foglio scrive che sono i nostri consumi e non una previsione di vendita.
-                  </span>
-                </span>
-              </label>
-            </div>
-          )}
 
           {/* LA PERCENTUALE DELLA SPEDIZIONE, che e' quella che la
               spunta su ogni riga toglie dal prezzo. Sta qui e non

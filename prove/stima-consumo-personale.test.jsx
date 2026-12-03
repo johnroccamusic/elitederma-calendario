@@ -250,6 +250,27 @@ describe("la pagina", () => {
     expect(p.testo()).toContain("Stima consumo personale");
   });
 
+  it("L'INTERRUTTORE STA IN CIMA, dove si decide cosa esce", async () => {
+    // al primo giro l'avevo messo in fondo alle impostazioni, sotto i
+    // cambi e sotto il blocco del font, e il titolare non l'ha trovato:
+    // «avevo chiesto che il consumo fosse deflaggabile se non lo
+    // voglio». C'era — e un interruttore che non si trova è un
+    // interruttore che non c'è.
+    database();
+    const p = await monta(<PaginaListinoAcquisti onBack={() => {}} {...conStimaProps} />);
+    await attendi(200);
+    const spunta = p.nodo.querySelector("[data-con-stima]");
+    const riquadro = p.nodo.querySelector("[data-nel-pdf]");
+    expect(spunta).toBeTruthy();
+    // dentro il riquadro che dice cosa uscirà nel foglio
+    expect(riquadro.parentElement.contains(spunta) || riquadro.contains(spunta)).toBe(true);
+    // e PRIMA delle impostazioni dei cambi e del font, non dopo
+    const html = p.nodo.innerHTML;
+    expect(html.indexOf("data-con-stima")).toBeLessThan(html.indexOf("data-cambio-usd"));
+    expect(html.indexOf("data-con-stima")).toBeLessThan(html.indexOf("data-font-cinese"));
+    expect(html.indexOf("data-con-stima")).toBeLessThan(html.indexOf("data-spedizione-pct"));
+  });
+
   it("e dove non c'è da cosa stimare scrive un trattino, non uno zero", async () => {
     database();
     const p = await monta(<PaginaListinoAcquisti onBack={() => {}} {...conStimaProps}
