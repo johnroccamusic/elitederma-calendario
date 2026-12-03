@@ -1850,11 +1850,19 @@ interruttore che manca. La scelta si ricorda
 adesso le stesse tabelle di «Calcolo consumi»: la pagina si apre più
 pesante, ed è il prezzo di avere **un solo conto**.
 
-Prove in `prove/stima-consumo-personale.test.jsx` (24): la finestra e i
+Prove in `prove/stima-consumo-personale.test.jsx` (25): la finestra e i
 suoi bordi (febbraio bisestile compreso), oggi preso **locale** e non in
 UTC, le tre basi (corsi, vendite, tutt'e due), il foglio con e senza
 colonna, e la pagina **montata e l'interruttore premuto**. **Provata
 rossa** la regola del trattino.
+
+**E «Genera il PDF» si preme per davvero** (03/12/2026). Il titolare:
+«non funziona più il listino, ho cliccato stampa e si è cancellato
+tutto» — era la connessione, e il foglio regge. Ma andando a cercare
+quel guasto è venuto fuori un buco mio nel banco: le prove il PDF lo
+facevano **chiamando la funzione**, e montare la pagina e premere il
+tasto — l'unico gesto che fa chi usa l'app — non lo faceva nessuna.
+Adesso sì, con la console guardata.
 
 **L'INTESTAZIONE DEI PREZZI DICE A COSA SERVE IL FOGLIO** (03/12/2026,
 parole del titolare: «nel listino in alto sui prezzi c'è scritto prezzo

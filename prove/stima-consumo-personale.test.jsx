@@ -308,6 +308,29 @@ describe("la pagina", () => {
     expect(p.testo()).toContain("non è uscita");
   });
 
+  it("e PREMENDO «Genera il PDF» con la stima accesa non si rompe niente", async () => {
+    // le prove di questo banco il foglio lo facevano CHIAMANDO la
+    // funzione: il gesto vero — montare la pagina e premere il tasto —
+    // non lo faceva nessuna, e quello e' il solo che fa chi usa l'app.
+    // Trovato il 03/12/2026 andando a cercare un guasto che si e'
+    // rivelato essere la connessione: il buco nelle prove invece c'era.
+    database();
+    const errori = [];
+    const orig = console.error;
+    console.error = (...a) => { errori.push(String(a[0])); };
+    const p = await monta(<PaginaListinoAcquisti onBack={() => {}} {...conStimaProps} />);
+    await attendi(220);
+    const tasto = p.tasto("Genera il PDF");
+    expect(tasto).toBeTruthy();
+    await clicca(tasto);
+    await attendi(600);
+    console.error = orig;
+    // la pagina e' ancora in piedi, e la colonna pure
+    expect(p.nodo.querySelector("[data-nel-pdf]")).toBeTruthy();
+    expect(p.nodo.querySelectorAll("[data-stima]").length).toBeGreaterThan(0);
+    expect(errori.filter((e) => /not a function|undefined|Cannot/i.test(e))).toEqual([]);
+  });
+
   it("spegnendola si salva la scelta, e la colonna sparisce", async () => {
     database();
     const p = await monta(<PaginaListinoAcquisti onBack={() => {}} {...conStimaProps} />);
