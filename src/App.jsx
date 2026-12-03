@@ -30246,11 +30246,7 @@ const AREA_MADRE_VISTA = {
   prezzilistini: ["magazzinoshop"],
   listinoprivato: ["magazzinoshop"],
   listinirivenditori: ["magazzinoshop"],
-  // il listino acquisti legge la sua vista, piu' quello che serve alla
-  // STIMA DEL CONSUMO PERSONALE (03/12/2026): le stesse tabelle di
-  // «Calcolo consumi», perche' la stima esce dallo stesso motore
-  listinoacquisti: ["magazzinoshop", "corsi", "corsi_date", "iscritti", "kit_definizioni",
-    "corsi_kit_prodotti", "logistica_kit_edizioni", "prodotti_shop", "vendite_shop"],
+  listinoacquisti: ["magazzinoshop"],
   venditeshop: ["magazzinoshop"],
   venditealbanco: ["magazzinoshop"],
   omaggi: ["magazzinoshop"],
@@ -92699,6 +92695,12 @@ function Gestionale() {
     rientridaverificare: ["corsi", "corsi_date", "location", "master"],
     analisiconsumi: ["corsi", "corsi_date", "location", "master"],
     calcoloconsumi: ["corsi", "corsi_date", "iscritti", "kit_definizioni", "corsi_kit_prodotti", "logistica_kit_edizioni", "prodotti_shop", "categorie_prodotti", "prodotti_categorie", "vendite_shop"],
+    // Il listino acquisti le sue righe se le legge da solo
+    // (`leggiListinoAcquisti`), ma la STIMA DEL CONSUMO PERSONALE
+    // (03/12/2026) esce dal motore di «Calcolo consumi»: senza queste
+    // tabelle la colonna non c'è, e non lo dice nessuno — e' esattamente
+    // la classe di errori per cui questa mappa ha una rete di sicurezza.
+    listinoacquisti: ["corsi", "corsi_date", "iscritti", "kit_definizioni", "corsi_kit_prodotti", "logistica_kit_edizioni", "prodotti_shop", "vendite_shop"],
     magazzinoguasti: ["corsi", "corsi_date", "location"],
     inventariofinecorso: ["iscritti", "kit_definizioni", "location"],
     cambiintegrazioni: ["iscritti", "kit_definizioni", "location"],

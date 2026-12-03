@@ -187,6 +187,48 @@ describe("il foglio", () => {
   });
 });
 
+describe("il collegamento in App.jsx", () => {
+  // IL GUASTO DEL 03/12/2026, e nessuna prova che monti una pagina
+  // l'avrebbe visto: il componente mostrava fedelmente quello che gli
+  // arrivava, e non gli arrivava niente. Le tabelle della stima le
+  // avevo dichiarate in AREA_MADRE_VISTA — la mappa che dice a quale
+  // area della Home appartiene una vista, cioe' un PERMESSO — invece
+  // che in TABELLE_PER_VIEW. Risultato: nessuna tabella caricata, la
+  // colonna assente in pagina e nel foglio, e niente che lo dicesse.
+  const app = fs.readFileSync(path.join(process.cwd(), "src", "App.jsx"), "utf8");
+
+  it("le tabelle della stima sono dichiarate dove si caricano", () => {
+    const riga = app.split("\n").find((r) => /^\s{4}listinoacquisti: \[/.test(r));
+    expect(riga, "listinoacquisti deve stare in TABELLE_PER_VIEW").toBeTruthy();
+    for (const t of ["corsi", "corsi_date", "iscritti", "kit_definizioni", "corsi_kit_prodotti", "logistica_kit_edizioni", "prodotti_shop", "vendite_shop"]) {
+      expect(riga, `manca ${t}`).toContain(`"${t}"`);
+    }
+  });
+
+  it("e NON nella mappa dei permessi, che e' un'altra cosa", () => {
+    const riga = app.split("\n").find((r) => /^\s{2}listinoacquisti: \[/.test(r));
+    expect(riga).toBe('  listinoacquisti: ["magazzinoshop"],');
+  });
+
+  it("e la pagina riceve davvero le funzioni del conto", () => {
+    const i = app.indexOf("<PaginaListinoAcquisti");
+    const blocco = app.slice(i, app.indexOf("/>", i));
+    for (const prop of ["corsi=", "corsiDate=", "iscritti=", "quantitaPerEdizione=", "venditePerProdotto="]) {
+      expect(blocco, `manca la prop ${prop}`).toContain(prop);
+    }
+  });
+
+  it("e la regola di cosa conta come venduto sta in UN posto", () => {
+    // `pezziVendutiNelPeriodo` di «Calcolo consumi» somma dalla stessa
+    // mappa: due copie direbbero due numeri sullo stesso prodotto
+    expect(app).toContain("function pezziVendutiPerProdotto(");
+    const i = app.indexOf("pezziVendutiNelPeriodo={");
+    const blocco = app.slice(i, i + 420);
+    expect(blocco).toContain("pezziVendutiPerProdotto(");
+    expect(blocco).not.toContain("venditaIncassata(v)");
+  });
+});
+
 describe("la pagina", () => {
   it("senza i dati per calcolarla, l'interruttore non c'è", async () => {
     // un interruttore che accende una colonna di trattini è peggio di
@@ -216,6 +258,17 @@ describe("la pagina", () => {
     const celle = [...p.nodo.querySelectorAll("[data-stima]")].map((n) => n.textContent.trim());
     expect(celle).toContain("—");
     expect(celle.some((t) => t === "0 pz · € 0,00")).toBe(false);
+  });
+
+  it("e se la stima non esce la pagina LO DICE, invece di tacere", async () => {
+    // la `catch` muta ha nascosto il guasto del 03/12 per una
+    // pubblicazione intera: la colonna semplicemente non compariva
+    database();
+    const p = await monta(<PaginaListinoAcquisti onBack={() => {}} {...conStimaProps}
+      corsiDate={[]} venditePerProdotto={() => new Map()} />);
+    await attendi(200);
+    expect(p.nodo.querySelector("[data-stima-vuota]")).toBeTruthy();
+    expect(p.testo()).toContain("non è uscita");
   });
 
   it("spegnendola si salva la scelta, e la colonna sparisce", async () => {

@@ -267,17 +267,23 @@ export default function PaginaListinoAcquisti({
   const stima = useMemo(() => {
     if (!sipuoStimare || !conStima) return null;
     try {
+      const f = finestraMisurata(oggiLocale());
       return stimeAnnue({
         corsiDate, corsi: corsi || [], iscritti,
         quantitaPerEdizione,
         // LA STESSA FINESTRA che misura i corsi: le vendite chieste su
         // un altro periodo darebbero un ritmo che non si parla con
         // l'altro, dentro lo stesso numero
-        venditePerProdotto: venditePerProdotto
-          ? venditePerProdotto(finestraMisurata(oggiLocale()).dal, finestraMisurata(oggiLocale()).al)
-          : null,
+        venditePerProdotto: venditePerProdotto ? venditePerProdotto(f.dal, f.al) : null,
       });
-    } catch { return null; }
+    } catch (e) {
+      // NON SI TACE. Il 03/12/2026 questa `catch` muta ha nascosto un
+      // guasto per una pubblicazione intera: le tabelle della stima
+      // erano state dichiarate nella mappa sbagliata, il conto esplodeva
+      // e la colonna semplicemente non compariva — né in pagina né nel
+      // foglio — senza che niente lo dicesse.
+      return { stime: new Map(), errore: e?.message || String(e) };
+    }
   }, [sipuoStimare, conStima, corsiDate, corsi, iscritti, quantitaPerEdizione, venditePerProdotto]);
 
   async function cambiaStima(acceso) {
@@ -412,7 +418,16 @@ export default function PaginaListinoAcquisti({
         <div style={{ background: BG, border: `1px solid ${GOLD}`, borderRadius: 14, padding: "14px 16px", marginBottom: 18 }}>
           <div data-nel-pdf={nelPdf.length} style={{ ...fontBody, fontSize: 13.5, color: NAVY, lineHeight: 1.6 }}>
             Il PDF conterrà <b>{nelPdf.length}</b> prodotti su {tutte.length}, per un totale, ai prezzi di questo foglio, di <b>€ {euroIt(totaleACosto(nelPdf, opzioniPrezzo))}</b>.
-            {stima && (
+            {stima && (stima.errore || !stima.stime.size) && (
+              <div data-stima-vuota style={{ color: ROSSO, marginTop: 4 }}>
+                <b>La stima del consumo personale non è uscita</b>
+                {stima.errore
+                  ? <>: {stima.errore}.</>
+                  : <>: dei corsi e delle vendite non è arrivato niente, quindi non c’è da cosa stimare.</>}
+                {" "}La colonna resta vuota, e nel PDF non compare.
+              </div>
+            )}
+            {stima && stima.stime.size > 0 && (
               <div data-totale-stima style={{ color: NAVY, marginTop: 4 }}>
                 <b>Stima consumo personale</b> di quello che esce nel foglio: <b>{totaleStima.pezzi}</b> pezzi all’anno, <b>€ {euroIt(totaleStima.euro)}</b> ai prezzi di questo foglio.
                 {totaleStima.senza > 0 && (

@@ -1799,6 +1799,28 @@ pensiamo di *vendergli*, che è un'altra cosa e lo impegnerebbe a tenere
 della merce per noi. Il piede cresce di una riga, e il contenuto si
 ferma più in alto: senza, l'ultima riga ci finisce sopra.
 
+**E LA PRIMA PUBBLICAZIONE NON LA MOSTRAVA AFFATTO**, né in pagina né
+nel foglio. Errore mio, e di quelli che valgono: avevo dichiarato le
+tabelle della stima in **`AREA_MADRE_VISTA`** — la mappa che dice a
+quale area della Home appartiene una vista, cioè un **permesso** — e non
+in **`TABELLE_PER_VIEW`**, che è quella che le carica. Le due si
+somigliano (`listinoacquisti: ["magazzinoshop"]`) e stanno a
+sessantamila righe di distanza. Risultato: nessuna tabella caricata, il
+conto che esplodeva, e **una `catch` muta che restituiva `null`** —
+quindi la colonna semplicemente non c'era, senza un errore, senza una
+riga, senza niente.
+
+Due cose corrette oltre alla riga sbagliata. **La `catch` non tace
+più**: se la stima non esce, la pagina lo scrive e dice perché. E le
+**guardie rileggono `src/App.jsx`**: le otto tabelle devono stare nella
+mappa che carica, `AREA_MADRE_VISTA` deve essere tornata
+`["magazzinoshop"]`, la pagina deve ricevere davvero le cinque prop del
+conto, e `pezziVendutiNelPeriodo` deve sommare dalla mappa invece di
+rifare il giro. **Provate rosse** rimettendo il guasto: cadono le prime
+due. Nessuna prova che monti una pagina l'avrebbe visto — il componente
+mostrava fedelmente quello che gli arrivava, e non gli arrivava niente.
+È la famiglia del 19/11 e del 28/11: **il difetto sta nel collegamento.**
+
 **L'interruttore non compare se la stima non si può calcolare**: un
 interruttore che accende una colonna di trattini è peggio di un
 interruttore che manca. La scelta si ricorda
@@ -1806,7 +1828,7 @@ interruttore che manca. La scelta si ricorda
 adesso le stesse tabelle di «Calcolo consumi»: la pagina si apre più
 pesante, ed è il prezzo di avere **un solo conto**.
 
-Prove in `prove/stima-consumo-personale.test.jsx` (18): la finestra e i
+Prove in `prove/stima-consumo-personale.test.jsx` (23): la finestra e i
 suoi bordi (febbraio bisestile compreso), oggi preso **locale** e non in
 UTC, le tre basi (corsi, vendite, tutt'e due), il foglio con e senza
 colonna, e la pagina **montata e l'interruttore premuto**. **Provata
