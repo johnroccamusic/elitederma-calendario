@@ -38,6 +38,20 @@ export const PAROLE = {
   // «1 products»: su un foglio che va a un fornitore si legge come
   // sciatteria, e il cinese il plurale non lo ha
   unProdotto:    { it: "prodotto",              en: "product",             zh: "产品" },
+  // LA COLONNA DELLA STIMA, 03/12/2026. L'etichetta è parola del
+  // titolare: «stima consumo personale». E la nota sotto è l'altra sua
+  // richiesta — «scrivi che sono numeri personali, non la previsione
+  // delle vendite» — perché questo foglio lo legge il fornitore, e una
+  // colonna di quantità accanto a dei prezzi, senza una parola, si
+  // legge come quanto pensiamo di VENDERGLI, non come quanto
+  // consumiamo noi.
+  stima:         { it: "Stima consumo personale",
+                   en: "Estimated own consumption",
+                   zh: "自用预计消耗量" },
+  stimaNota:     { it: "quantità e importi della colonna «stima consumo personale» sono il nostro consumo interno, non una previsione di vendita",
+                   en: "quantities and amounts in the «estimated own consumption» column are our internal usage, not a sales forecast",
+                   zh: "「自用预计消耗量」一栏为我方内部用量，非销售预测" },
+  annuo:         { it: "all'anno",              en: "per year",            zh: "每年" },
   kit:           { it: "kit · costo dalla distinta", en: "kit · cost from bill of materials", zh: "套装 · 按清单计价" },
   interno:       { it: "DOCUMENTO INTERNO · prezzi di acquisto",
                    en: "INTERNAL DOCUMENT · purchase prices",
@@ -160,6 +174,25 @@ export function scriviImporto(valore, codice) {
   if (valore == null) return "-";
   const fisso = Number(valore).toFixed(2);
   return codice === "USD" ? fisso : fisso.replace(".", ",");
+}
+
+/**
+ * Come `scriviImporto`, ma con le MIGLIAIA separate.
+ *
+ * Serve alla colonna della stima e solo a lei: un prezzo unitario sta
+ * sotto i cento euro e il punto non serve, un consumo annuo no —
+ * «2400,00» accanto a «10,00» si legge male, e su un foglio di
+ * duecento righe quello che si legge male non si legge.
+ */
+export function scriviImportoGrande(valore, codice) {
+  if (valore == null) return "-";
+  const n = Number(valore);
+  if (!Number.isFinite(n)) return "-";
+  const [intero, dec] = n.toFixed(2).split(".");
+  const segno = intero.startsWith("-") ? "-" : "";
+  const cifre = segno ? intero.slice(1) : intero;
+  const gruppi = cifre.replace(/\B(?=(\d{3})+(?!\d))/g, codice === "USD" ? "," : ".");
+  return codice === "USD" ? `${segno}${gruppi}.${dec}` : `${segno}${gruppi},${dec}`;
 }
 
 export function conSimbolo(valore, moneta) {

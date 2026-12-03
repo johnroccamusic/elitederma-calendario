@@ -1742,6 +1742,76 @@ listino che le scrive tutte uguali si legge come tradotto male.
 pagina, e la pagina se li prende quando si apre. Un lavoro notturno in
 più sarebbe una cosa da sorvegliare per niente.
 
+**«STIMA CONSUMO PERSONALE»: la colonna del consumo annuo** (03/12/2026).
+Il titolare: «sarebbe possibile usare il calcolo consumi nell'app, per
+mettere vicino ad ogni prodotto del listino il calcolo dei prezzi
+stimati annui della nostra accademia? Una colonna disattivabile».
+L'etichetta è parola sua, e così la nota: «scrivi che sono numeri
+personali, non la previsione delle vendite».
+
+**IL CONTO NON È NUOVO**: è quello di «Calcolo consumi» (24/11/2026),
+chiamato per tutti i prodotti invece che per uno — `stimeAnnue` in
+`src/prezzi/consumoAnnuo.js` importa `consumoPerAllieva` e `proiezione`
+da `consumi-previsti.js`. Un secondo motore direbbe un numero qui e un
+altro di là sullo stesso prodotto, ed è il difetto da cui viene metà di
+questo file. **E costa come calcolarne uno**:
+`quantitaPerEdizione` restituisce la mappa di *tutti* i prodotti di
+un'edizione, quindi le edizioni si percorrono una volta sola; le vendite
+arrivano già sommate per prodotto da `pezziVendutiPerProdotto`, che in
+App.jsx è **un giro solo** su tutti gli ordini — e da cui adesso somma
+anche `pezziVendutiNelPeriodo`, così la regola di cosa conta sta in un
+posto solo.
+
+**IL NUMERO È UNO, ed è «al ritmo»** (sua scelta: «va bene, ma non serve
+indicare che sono misurati»). La proiezione ne dà due — «con quello che
+è a calendario» e «al ritmo dei mesi misurati» — e a un anno di distanza
+il primo è quasi vuoto: a settembre 2027 c'è **una** classe a
+calendario. Quindi la colonna porta il secondo, senza etichette di
+misura addosso a ogni riga.
+
+**SI MISURANO GLI ULTIMI DODICI MESI INTERI**, non «da un anno fa a
+oggi»: quella finestra tocca **tredici** mesi di calendario, e il ritmo
+al mese usciva diviso per tredici — ventiquattro pezzi venduti in un
+anno diventavano ventidue nella stima. Il mese in corso resta fuori
+apposta: è mezzo mese, e contato per intero abbasserebbe la media.
+`finestraMisurata` sta in un posto solo perché la chiede anche chi conta
+le vendite: su un periodo diverso i due ritmi non si parlerebbero dentro
+lo stesso numero. Al 03/12/2026 la finestra è dicembre 2025 – novembre
+2026: **58 classi, 246 iscritte, 1.070 vendite incassate**, e davanti ci
+sono **80 classi** già a calendario.
+
+**UN TRATTINO, MAI UNO ZERO.** Misurato prima di costruire: dei 299
+prodotti del listino, **174 stanno nei kit e 122 sono stati venduti**,
+ma **72 non hanno né l'una né l'altra cosa** — cancelleria, imballaggi,
+dispense. Per quelli una stima a zero si leggerebbe come «non lo
+compriamo», che è falso: è lì proprio perché lo compriamo. `stimeAnnue`
+**l'elenco dei prodotti non lo riceve nemmeno**, quindi uno zero non lo
+può inventare; a scrivere il trattino è la pagina, ed è lì che quella
+regola si prova rossa. È la stessa lezione di `importo(null)` del
+02/12: `Number(null)` fa zero, non «non lo so».
+
+**LA COLONNA VA ANCHE NEL FOGLIO**, ed è una decisione sua («sì, voglio
+dargli l'informazione»): quei numeri li legge il fornitore. Per questo
+il piede scrive, su **ogni** pagina e in tre lingue, che sono il nostro
+consumo interno e **non una previsione di vendita** — una colonna di
+quantità accanto a dei prezzi, senza una parola, si capisce come quanto
+pensiamo di *vendergli*, che è un'altra cosa e lo impegnerebbe a tenere
+della merce per noi. Il piede cresce di una riga, e il contenuto si
+ferma più in alto: senza, l'ultima riga ci finisce sopra.
+
+**L'interruttore non compare se la stima non si può calcolare**: un
+interruttore che accende una colonna di trattini è peggio di un
+interruttore che manca. La scelta si ricorda
+(`listino_acquisti_stima_annua`). E la vista `listinoacquisti` carica
+adesso le stesse tabelle di «Calcolo consumi»: la pagina si apre più
+pesante, ed è il prezzo di avere **un solo conto**.
+
+Prove in `prove/stima-consumo-personale.test.jsx` (18): la finestra e i
+suoi bordi (febbraio bisestile compreso), oggi preso **locale** e non in
+UTC, le tre basi (corsi, vendite, tutt'e due), il foglio con e senza
+colonna, e la pagina **montata e l'interruttore premuto**. **Provata
+rossa** la regola del trattino.
+
 **L'INTESTAZIONE DEI PREZZI DICE A COSA SERVE IL FOGLIO** (03/12/2026,
 parole del titolare: «nel listino in alto sui prezzi c'è scritto prezzo
 di acquisto, ma deve diventare: prezzo di acquisto attuale da

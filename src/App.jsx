@@ -5391,6 +5391,36 @@ function prodottoDellaRiga(riga, indici) {
     || indici.perNome.get(String(riga.nome || "").trim().toLowerCase())
     || null;
 }
+/**
+ * I PEZZI VENDUTI NEL PERIODO, PRODOTTO PER PRODOTTO, IN UN GIRO SOLO.
+ *
+ * Serve alla stima del consumo annuo del listino acquisti, che la chiede
+ * per TRECENTO prodotti: chiamare il conto di un prodotto per volta
+ * vorrebbe dire rileggere milleduecento ordini trecento volte.
+ *
+ * E' anche il posto UNICO dove sta la regola: contano solo le vendite
+ * incassate (`venditaIncassata`, dal 18/11/2026) e il prodotto di una
+ * riga si riconosce per id, poi woo, poi sku, poi nome
+ * (`prodottoDellaRiga`). `pezziVendutiNelPeriodo` di «Calcolo consumi»
+ * somma da questa mappa invece di rifare il giro per conto suo: due
+ * copie della stessa regola direbbero due numeri sullo stesso prodotto.
+ */
+function pezziVendutiPerProdotto(venditeShop, prodottiShop, dal, al) {
+  const indici = indiciProdotti(prodottiShop);
+  const per = new Map();
+  (venditeShop || []).forEach((v) => {
+    if (!venditaIncassata(v)) return;
+    const giorno = String(v.data_ordine || "").slice(0, 10);
+    if (!giorno || giorno < dal || giorno > al) return;
+    (Array.isArray(v.prodotti) ? v.prodotti : []).forEach((riga) => {
+      const prod = prodottoDellaRiga(riga, indici);
+      if (!prod) return;
+      per.set(prod.id, (per.get(prod.id) || 0) + (Number(riga?.quantita) || 0));
+    });
+  });
+  return per;
+}
+
 // Il nome di un prodotto come si chiama OGGI.
 //
 // Le righe salvate — una vendita, una spedizione, il materiale di un
@@ -30216,7 +30246,11 @@ const AREA_MADRE_VISTA = {
   prezzilistini: ["magazzinoshop"],
   listinoprivato: ["magazzinoshop"],
   listinirivenditori: ["magazzinoshop"],
-  listinoacquisti: ["magazzinoshop"],
+  // il listino acquisti legge la sua vista, piu' quello che serve alla
+  // STIMA DEL CONSUMO PERSONALE (03/12/2026): le stesse tabelle di
+  // «Calcolo consumi», perche' la stima esce dallo stesso motore
+  listinoacquisti: ["magazzinoshop", "corsi", "corsi_date", "iscritti", "kit_definizioni",
+    "corsi_kit_prodotti", "logistica_kit_edizioni", "prodotti_shop", "vendite_shop"],
   venditeshop: ["magazzinoshop"],
   venditealbanco: ["magazzinoshop"],
   omaggi: ["magazzinoshop"],
@@ -94736,19 +94770,10 @@ function Gestionale() {
             return dai;
           }}
           pezziVendutiNelPeriodo={(prodottoIds, dal, al) => {
-            const scelti = new Set(prodottoIds || []);
-            const indici = indiciProdotti(prodottiShop);
-            let pezzi = 0;
-            (venditeShop || []).forEach((v) => {
-              if (!venditaIncassata(v)) return;
-              const giorno = String(v.data_ordine || "").slice(0, 10);
-              if (!giorno || giorno < dal || giorno > al) return;
-              (Array.isArray(v.prodotti) ? v.prodotti : []).forEach((riga) => {
-                const prod = prodottoDellaRiga(riga, indici);
-                if (prod && scelti.has(prod.id)) pezzi += Number(riga?.quantita) || 0;
-              });
-            });
-            return pezzi;
+            // somma dalla mappa di `pezziVendutiPerProdotto`: la regola
+            // di cosa conta sta in un posto solo
+            const per = pezziVendutiPerProdotto(venditeShop, prodottiShop, dal, al);
+            return (prodottoIds || []).reduce((s2, pid) => s2 + (per.get(pid) || 0), 0);
           }}
           giacenzaDi={(pid) => {
             const prod = (prodottiShop || []).find((x) => x.id === pid);
@@ -95009,6 +95034,19 @@ function Gestionale() {
       {view === "listinoacquisti" && (
         <PaginaListinoAcquisti
           getPdfLib={getPdfLib}
+          // LA STIMA DEL CONSUMO PERSONALE passa dalle stesse funzioni
+          // di «Calcolo consumi»: la pagina non rifa' nessun conto suo.
+          corsi={corsi} corsiDate={corsiDate} iscritti={iscritti}
+          quantitaPerEdizione={(cd, corso) => {
+            const dai = quantitaInviataPerProdotto(cd, corso, kitDefinizioni, corsiKitProdotti, logisticaKitEdizioni, iscritti);
+            // e le magliette, che nelle distinte non ci sono: si contano
+            // dalle taglie scelte dalle allieve, come in Calcolo consumi
+            const magliette = maglietteDellaClasse(
+              (iscritti || []).filter((i) => i.corso_data_id === cd.id), prodottiShop);
+            Object.entries(magliette).forEach(([pid, q]) => { dai[pid] = (dai[pid] || 0) + q; });
+            return dai;
+          }}
+          venditePerProdotto={(dal, al) => pezziVendutiPerProdotto(venditeShop, prodottiShop, dal, al)}
           onBack={() => setView("magazzinoshop")}
           titolo={etichettaTasto("magazzinoshop", "listinoacquisti", "Listino acquisti")}
         />

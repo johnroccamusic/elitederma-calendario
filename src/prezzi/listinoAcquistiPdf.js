@@ -29,7 +29,7 @@ import {
   repartiDelListinoAcquisti, righeDelPdfAcquisti, totaleACosto, repartoDi,
   prezzoDaStampare, SPEDIZIONE_PCT_DEFAULT, testoCineseDelFoglio,
 } from "./listinoAcquisti.js";
-import { PAROLE, repartoTradotto, conteggioReparto, moneteDisponibili, importo, scriviImporto, cambiValidi } from "./listinoAcquistiLingue.js";
+import { PAROLE, repartoTradotto, conteggioReparto, moneteDisponibili, importo, scriviImporto, scriviImportoGrande, cambiValidi } from "./listinoAcquistiLingue.js";
 import { scriviCambio, FONTE_BCE } from "./cambi.js";
 
 const A4 = { larghezza: 595.28, altezza: 841.89 };
@@ -146,6 +146,11 @@ export async function creaListinoAcquistiPdf(righe, {
   // chi li ha già letti non li rilegge, e il banco di prova può fare un
   // PDF vero senza rete.
   righeSocieta: righeSocietaDate, logo: logoDato, fontCinese: fontCineseDato,
+  // LA STIMA DEL CONSUMO PERSONALE: `Map<id, { pezzi }>`, o niente.
+  // Quando c'è, il foglio prende una colonna in più — ed è una
+  // decisione del titolare del 03/12/2026 («si, voglio dargli
+  // l'informazione»): quei numeri li legge il fornitore.
+  stime = null,
 } = {}) {
   const pdfLib = await (getPdfLib || caricaPdfLibLocale)();
   const { PDFDocument, StandardFonts, rgb } = pdfLib;
@@ -224,7 +229,12 @@ export async function creaListinoAcquistiPdf(righe, {
   const colonne = monete.map((m, i) => ({
     ...m, destra: destraPagina - (monete.length - 1 - i) * LARGA,
   }));
-  const larghezzaNome = colonne[0].destra - LARGA - xNome;
+  // LA COLONNA DELLA STIMA sta a sinistra dei prezzi e si prende la sua
+  // larghezza dal nome: il nome può andare a capo, un numero no.
+  const LARGA_STIMA = 92;
+  const conStima = stime instanceof Map && stime.size > 0;
+  const destraStima = conStima ? colonne[0].destra - LARGA : null;
+  const larghezzaNome = (conStima ? destraStima - LARGA_STIMA : colonne[0].destra - LARGA) - xNome;
 
   let pagina = null;
   let y = 0;
@@ -298,14 +308,33 @@ export async function creaListinoAcquistiPdf(righe, {
       while (dz > 5 && cinese.widthOfTextAtSize(PAROLE.prezzo.zh, dz) > spazioTitolo) dz -= 0.25;
       scriviCineseDestra(PAROLE.prezzo.zh, colonne[colonne.length - 1].destra, y - 25, dz, GRIGIO);
     }
+    // L'INTESTAZIONE DELLA STIMA, nelle tre lingue come tutto il resto.
+    if (conStima) {
+      const t1 = PAROLE.stima.it.toUpperCase();
+      let d1 = 7.5;
+      while (d1 > 5 && grassetto.widthOfTextAtSize(soloWinAnsi(t1), d1) > LARGA_STIMA - 4) d1 -= 0.25;
+      scriviDestra(t1, destraStima, y - 6, grassetto, d1, GRIGIO);
+      let d2 = 7;
+      while (d2 > 4.5 && normale.widthOfTextAtSize(soloWinAnsi(PAROLE.stima.en), d2) > LARGA_STIMA - 4) d2 -= 0.25;
+      scriviDestra(PAROLE.stima.en, destraStima, y - 15, normale, d2, GRIGIO);
+      if (cinese) {
+        let d3 = 7.5;
+        while (d3 > 4.5 && cinese.widthOfTextAtSize(PAROLE.stima.zh, d3) > LARGA_STIMA - 4) d3 -= 0.25;
+        scriviCineseDestra(PAROLE.stima.zh, destraStima, y - 25, d3, GRIGIO);
+      }
+      scriviDestra(PAROLE.annuo.it, destraStima, y - 35, grassetto, 7.5, NAVY);
+    }
     // il codice della moneta sopra la sua colonna: è quello che si cerca
     colonne.forEach((col) => scriviDestra(col.codice, col.destra, y - 35, grassetto, 7.5, NAVY));
     pagina.drawLine({ start: { x: MARGINE, y: y - 42 }, end: { x: destraPagina, y: y - 42 }, thickness: 0.8, color: colore(BORDO) });
     y -= 50;
   }
 
+  // il piede cresce di una riga quando c'è la colonna della stima: il
+  // contenuto deve fermarsi più in alto, o l'ultima riga ci finisce sopra
+  const altoPiede = conStima ? 42 : 30;
   function spazio(quanto) {
-    if (y - quanto < MARGINE + 30) nuovaPagina();
+    if (y - quanto < MARGINE + altoPiede) nuovaPagina();
   }
 
   nuovaPagina();
@@ -401,6 +430,19 @@ export async function creaListinoAcquistiPdf(righe, {
 
       const inEuro = prezzoDaStampare(p, opzioniPrezzo);
       const yPrezzo = y - 22;
+      // LA STIMA DELLA RIGA: pezzi all'anno e quanto costano ai prezzi
+      // DI QUESTO FOGLIO (con la spedizione tolta, dove c'è). Un
+      // trattino e mai uno zero dove non c'è da cosa stimare.
+      if (conStima) {
+        const v = stime.get(p.id);
+        if (v) {
+          scriviDestra(`${v.pezzi}`, destraStima, yPrezzo, grassetto, 10, NAVY);
+          const eu = inEuro == null ? null : Math.round(v.pezzi * inEuro * 100) / 100;
+          if (eu != null) scriviDestra(`€ ${scriviImportoGrande(eu, "EUR")}`, destraStima, yPrezzo - 11, normale, 8, GRIGIO);
+        } else {
+          scriviDestra("—", destraStima, yPrezzo, normale, 10, GRIGIO);
+        }
+      }
       colonne.forEach((col, i) => {
         const v = col.codice === "EUR" ? inEuro : importo(inEuro, col);
         scriviDestra(scriviImporto(v, col.codice), col.destra, yPrezzo, i === 0 ? grassetto : normale, i === 0 ? 11 : 9.5, i === 0 ? NAVY : GRIGIO);
@@ -430,23 +472,44 @@ export async function creaListinoAcquistiPdf(righe, {
         : "")
     : "";
   pdf.getPages().forEach((pg, i) => {
-    pg.drawLine({ start: { x: MARGINE, y: 42 }, end: { x: destraPagina, y: 42 }, thickness: 0.6, color: colore(BORDO) });
-    pg.drawText(soloWinAnsi(rigaSocieta), { x: MARGINE, y: 32, size: 7, font: normale, color: colore(GRIGIO) });
+    const su = conStima ? 12 : 0;
+    pg.drawLine({ start: { x: MARGINE, y: 42 + su }, end: { x: destraPagina, y: 42 + su }, thickness: 0.6, color: colore(BORDO) });
+    pg.drawText(soloWinAnsi(rigaSocieta), { x: MARGINE, y: 32 + su, size: 7, font: normale, color: colore(GRIGIO) });
     pg.drawText(soloWinAnsi(`${PAROLE.interno.it} / ${PAROLE.interno.en} · ${data}`), {
-      x: MARGINE, y: 23, size: 7, font: grassetto, color: colore(ROSSO),
+      x: MARGINE, y: 23 + su, size: 7, font: grassetto, color: colore(ROSSO),
     });
     if (cinese) {
       try {
-        pg.drawText(PAROLE.interno.zh, { x: MARGINE, y: 13, size: 7.5, font: cinese, color: colore(ROSSO) });
+        pg.drawText(PAROLE.interno.zh, { x: MARGINE, y: 13 + su, size: 7.5, font: cinese, color: colore(ROSSO) });
       } catch { /* niente: il resto del piede c'è */ }
+    }
+    // DI CHI SONO QUEI NUMERI, su ogni pagina. 03/12/2026, parole del
+    // titolare: «scrivi che sono numeri personali, non la previsione
+    // delle vendite». Senza, una colonna di quantità accanto a dei
+    // prezzi, su un foglio che legge il fornitore, si capisce come
+    // quanto pensiamo di VENDERGLI — che è un'altra cosa, e lo
+    // impegnerebbe a tenere della merce per noi.
+    if (conStima) {
+      const nota = soloWinAnsi(`${PAROLE.stimaNota.it} / ${PAROLE.stimaNota.en}`);
+      let dn = 6;
+      while (dn > 4 && normale.widthOfTextAtSize(nota, dn) > destraPagina - MARGINE) dn -= 0.1;
+      pg.drawText(nota, { x: MARGINE, y: 5, size: dn, font: normale, color: colore(GRIGIO) });
+      if (cinese) {
+        try {
+          const zh = PAROLE.stimaNota.zh;
+          let dz = 6;
+          while (dz > 4 && cinese.widthOfTextAtSize(zh, dz) > destraPagina - MARGINE) dz -= 0.1;
+          pg.drawText(zh, { x: destraPagina - cinese.widthOfTextAtSize(zh, dz), y: 13, size: dz, font: cinese, color: colore(GRIGIO) });
+        } catch { /* la nota latina c'è */ }
+      }
     }
     if (rigaCambio) {
       pg.drawText(soloWinAnsi(rigaCambio), {
-        x: destraPagina - normale.widthOfTextAtSize(soloWinAnsi(rigaCambio), 7) , y: 32, size: 7, font: normale, color: colore(GRIGIO),
+        x: destraPagina - normale.widthOfTextAtSize(soloWinAnsi(rigaCambio), 7) , y: 32 + su, size: 7, font: normale, color: colore(GRIGIO),
       });
     }
     const n = `${i + 1} / ${pdf.getPageCount()}`;
-    pg.drawText(n, { x: destraPagina - grassetto.widthOfTextAtSize(n, 8), y: 23, size: 8, font: grassetto, color: colore(NAVY) });
+    pg.drawText(n, { x: destraPagina - grassetto.widthOfTextAtSize(n, 8), y: 23 + su, size: 8, font: grassetto, color: colore(NAVY) });
   });
 
   return {
@@ -463,6 +526,7 @@ export async function creaListinoAcquistiPdf(righe, {
     // dei buchi dentro le parole è il modo in cui questo foglio mente
     // con sicurezza. `fontDellaLinguaSbagliata` vuol dire che il buco è
     // nella cornice, cioè che il font è di un'altra lingua.
+    conStima,
     cineseMancanti: mancanti,
     fontDellaLinguaSbagliata,
     fuori: (righe || []).length - quanti,

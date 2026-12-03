@@ -27,7 +27,7 @@ import {
   CHIAVE_REPARTI_ESCLUSI_ACQUISTI, CHIAVE_PRODOTTI_ESCLUSI_ACQUISTI,
   CHIAVE_SENZA_SPEDIZIONE_ACQUISTI, CHIAVE_SPEDIZIONE_PCT_ACQUISTI, SPEDIZIONE_PCT_DEFAULT,
   repartiDelListinoAcquisti, righeDelPdfAcquisti, totaleACosto, haCosto, repartoDi, prezzoDaStampare,
-  testoCineseDelFoglio,
+  testoCineseDelFoglio, CHIAVE_STIMA_ACQUISTI,
 } from "./listinoAcquisti.js";
 import {
   PAROLE, repartoTradotto, moneteDisponibili, importo, conSimbolo,
@@ -35,6 +35,7 @@ import {
 } from "./listinoAcquistiLingue.js";
 import { creaListinoAcquistiPdf, caricaFontCinese, cineseSenzaGlifo, FONT_CINESE_SECCHIO, FONT_CINESE_FILE, sembraUnFont } from "./listinoAcquistiPdf.js";
 import { leggiCambiDelGiorno, cambiDiversi, frasesuiCambi, scriviCambio, FONTE_MANO } from "./cambi.js";
+import { stimeAnnue, euroAnnui, oggiLocale, finestraMisurata } from "./consumoAnnuo.js";
 import { scaricaPdf } from "../file/pdf.js";
 import { supabase } from "../supabase.js";
 
@@ -46,7 +47,14 @@ const LATO_FOTO = 68;
 const ROSSO = "#C0392B";
 const euroIt = (n) => Number(n || 0).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Listino acquisti" }) {
+export default function PaginaListinoAcquisti({
+  getPdfLib, onBack, titolo = "Listino acquisti",
+  // per la STIMA DEL CONSUMO PERSONALE: le stesse cose che riceve
+  // «Calcolo consumi». Senza, la colonna non si offre nemmeno — una
+  // stima che non si puo' calcolare non deve avere un interruttore.
+  corsi = null, corsiDate = null, iscritti = null,
+  quantitaPerEdizione = null, venditePerProdotto = null,
+}) {
   const [righe, setRighe] = useState(null);
   const [errore, setErrore] = useState("");
   const [repartiEsclusi, setRepartiEsclusi] = useState([]);
@@ -72,6 +80,9 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
   // niente: il file dell'app viene letto per primo.
   const [fontDa, setFontDa] = useState(null);
   const [caricandoFont, setCaricandoFont] = useState(false);
+  // la colonna «stima consumo personale»: si spegne, e la scelta si
+  // ricorda (03/12/2026, «una colonna disattivabile»)
+  const [conStima, setConStima] = useState(true);
   const [cerca, setCerca] = useState("");
   const [generando, setGenerando] = useState(false);
   const [avanzamento, setAvanzamento] = useState(null);
@@ -107,6 +118,7 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
     // IL FONT SI CERCA SUBITO, perche' la pagina deve poter dire PRIMA di
     // generare se il cinese uscira' o no: scoprirlo aprendo il PDF
     // vorrebbe dire mandarlo a un fornitore e accorgersene dopo.
+    leggiImpostazione(CHIAVE_STIMA_ACQUISTI, true).then((v) => { if (vivo) setConStima(v !== false); });
     caricaFontCinese(supabase).then((f) => {
       if (!vivo) return;
       setFontCinese(f?.bytes || false);
@@ -243,6 +255,37 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
     () => righeDelPdfAcquisti(tutte, { reparti: repartiEsclusi, prodotti: prodottiEsclusi }),
     [tutte, repartiEsclusi, prodottiEsclusi],
   );
+  // SI PUÒ STIMARE? Solo con tutto quello che serve: senza, la colonna
+  // non si offre nemmeno. Un interruttore che accende una colonna di
+  // trattini è peggio di un interruttore che manca.
+  const sipuoStimare = !!(quantitaPerEdizione && corsiDate && iscritti);
+
+  // LA STIMA, calcolata UNA VOLTA per tutti i prodotti. Costa come
+  // calcolarne uno: `quantitaPerEdizione` dà la mappa di tutti i
+  // prodotti di un'edizione, quindi le edizioni si percorrono una volta
+  // sola. Il motore è quello di «Calcolo consumi», non una copia.
+  const stima = useMemo(() => {
+    if (!sipuoStimare || !conStima) return null;
+    try {
+      return stimeAnnue({
+        corsiDate, corsi: corsi || [], iscritti,
+        quantitaPerEdizione,
+        // LA STESSA FINESTRA che misura i corsi: le vendite chieste su
+        // un altro periodo darebbero un ritmo che non si parla con
+        // l'altro, dentro lo stesso numero
+        venditePerProdotto: venditePerProdotto
+          ? venditePerProdotto(finestraMisurata(oggiLocale()).dal, finestraMisurata(oggiLocale()).al)
+          : null,
+      });
+    } catch { return null; }
+  }, [sipuoStimare, conStima, corsiDate, corsi, iscritti, quantitaPerEdizione, venditePerProdotto]);
+
+  async function cambiaStima(acceso) {
+    setConStima(acceso);
+    try { await salvaImpostazione(CHIAVE_STIMA_ACQUISTI, acceso); }
+    catch { setErrore("La scelta non si è salvata: alla prossima apertura la colonna torna com’era."); }
+  }
+
   // LA COPERTURA DEL FONT, misurata sul testo che QUEL foglio disegnerà
   // (`testoCineseDelFoglio`, la stessa funzione che usa il PDF: due idee
   // di «cosa ci sarà scritto» vorrebbero dire un pannello che dice «a
@@ -293,6 +336,21 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
   // foto non esiste in anagrafica, e dirlo è l'unico modo di non far
   // cercare un difetto che non c'è.
   const senzaFoto = useMemo(() => nelPdf.filter((r) => !r.foto_url), [nelPdf]);
+
+  // il totale della stima si fa SULLE RIGHE CHE ESCONO, non su tutte:
+  // deve dire quello che il foglio dirà
+  const totaleStima = useMemo(() => {
+    if (!stima) return { pezzi: 0, euro: 0, senza: 0 };
+    let pezzi = 0, euro = 0, senza = 0;
+    nelPdf.forEach((r) => {
+      const v = stima.stime.get(r.id);
+      if (!v) { senza += 1; return; }
+      pezzi += v.pezzi;
+      euro += euroAnnui(v.pezzi, prezzoDaStampare(r, opzioniPrezzo)) || 0;
+    });
+    return { pezzi, euro: Math.round(euro * 100) / 100, senza };
+  }, [stima, nelPdf, opzioniPrezzo]);
+
   const filtro = cerca.trim().toLowerCase();
 
   async function generaPdf() {
@@ -303,6 +361,9 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
         escluse: { reparti: repartiEsclusi, prodotti: prodottiEsclusi },
         senzaSpedizione, spedizionePct, cambi,
         fontCinese: fontCinese || null,
+        // la colonna della stima va nel foglio quando è accesa: è la
+        // decisione del 03/12/2026, «si voglio dargli l'informazione»
+        stime: stima ? stima.stime : null,
         onAvanzamento: (fatte, quante) => setAvanzamento({ fatte, tutte: quante }),
       });
       const oggi = new Date().toISOString().slice(0, 10);
@@ -351,6 +412,14 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
         <div style={{ background: BG, border: `1px solid ${GOLD}`, borderRadius: 14, padding: "14px 16px", marginBottom: 18 }}>
           <div data-nel-pdf={nelPdf.length} style={{ ...fontBody, fontSize: 13.5, color: NAVY, lineHeight: 1.6 }}>
             Il PDF conterrà <b>{nelPdf.length}</b> prodotti su {tutte.length}, per un totale, ai prezzi di questo foglio, di <b>€ {euroIt(totaleACosto(nelPdf, opzioniPrezzo))}</b>.
+            {stima && (
+              <div data-totale-stima style={{ color: NAVY, marginTop: 4 }}>
+                <b>Stima consumo personale</b> di quello che esce nel foglio: <b>{totaleStima.pezzi}</b> pezzi all’anno, <b>€ {euroIt(totaleStima.euro)}</b> ai prezzi di questo foglio.
+                {totaleStima.senza > 0 && (
+                  <> Per <b>{totaleStima.senza}</b> {totaleStima.senza === 1 ? "prodotto" : "prodotti"} non c’è da cosa stimare — non {totaleStima.senza === 1 ? "sta" : "stanno"} in nessun kit e non {totaleStima.senza === 1 ? "è stato comprato" : "sono stati comprati"} nell’ultimo anno — e la colonna scrive un trattino, non uno zero.</>
+                )}
+              </div>
+            )}
             {repartiEsclusi.length > 0 && (
               <div data-reparti-esclusi={repartiEsclusi.length} style={{ color: "#8A6D1D", marginTop: 4 }}>
                 Fuori {repartiEsclusi.length === 1 ? "un reparto" : `${repartiEsclusi.length} reparti`}: {repartiEsclusi.join(" · ")}.
@@ -528,6 +597,30 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
             )}
           </div>
 
+          {/* LA COLONNA «STIMA CONSUMO PERSONALE», che si spegne.
+              03/12/2026: «una colonna disattivabile», e «si voglio
+              dargli l'informazione» — quindi quando è accesa la colonna
+              va anche nel PDF, cioè nel foglio che legge il fornitore.
+              Se i dati per calcolarla non ci sono, l'interruttore non
+              compare: accendere una colonna di trattini è peggio. */}
+          {sipuoStimare && (
+            <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${CREAM_BORDER}` }}>
+              <label style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer" }}>
+                <input type="checkbox" data-con-stima checked={conStima}
+                  onChange={(e) => cambiaStima(e.target.checked)}
+                  style={{ width: 18, height: 18, marginTop: 2, accentColor: NAVY, flex: "0 0 auto" }} />
+                <span style={{ ...fontBody, fontSize: 12.5, color: NAVY, lineHeight: 1.5 }}>
+                  <b>Stima consumo personale</b> — quanti pezzi di ogni prodotto consumiamo in un anno, e quanto costano ai prezzi di questo foglio.
+                  {" "}
+                  <span style={{ color: MUTED }}>
+                    Il conto è quello di «Calcolo consumi»: corsi a calendario più il ritmo dell’ultimo anno, più le vendite.
+                    Accesa, <b>la colonna va anche nel PDF</b> — quindi la legge il fornitore, e il foglio scrive che sono i nostri consumi e non una previsione di vendita.
+                  </span>
+                </span>
+              </label>
+            </div>
+          )}
+
           {/* LA PERCENTUALE DELLA SPEDIZIONE, che e' quella che la
               spunta su ogni riga toglie dal prezzo. Sta qui e non
               scritta nel codice: una soglia battuta in un file non si
@@ -693,6 +786,18 @@ export default function PaginaListinoAcquisti({ getPdfLib, onBack, titolo = "Lis
                               {monete.filter((m) => m.codice !== "EUR")
                                 .map((m) => conSimbolo(importo(prezzoDaStampare(r, opzioniPrezzo), m), m))
                                 .join("  ·  ")}
+                            </div>
+                          )}
+                          {/* LA STIMA DEL CONSUMO PERSONALE. Un trattino
+                              e mai uno zero dove non c'è da cosa
+                              stimare: zero su un listino acquisti si
+                              legge come «non lo compriamo», e invece è
+                              lì proprio perché lo compriamo. */}
+                          {stima && (
+                            <div data-stima={r.nome} style={{ ...fontBody, fontSize: 11, color: stima.stime.get(r.id) ? NAVY : MUTED, marginTop: 3 }}>
+                              {stima.stime.get(r.id)
+                                ? `${stima.stime.get(r.id).pezzi} pz · € ${euroIt(euroAnnui(stima.stime.get(r.id).pezzi, prezzoDaStampare(r, opzioniPrezzo)) || 0)}`
+                                : "—"}
                             </div>
                           )}
                         </>

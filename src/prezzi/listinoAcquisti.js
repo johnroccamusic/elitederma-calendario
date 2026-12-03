@@ -28,6 +28,9 @@ export const CHIAVE_SENZA_SPEDIZIONE_ACQUISTI = "listino_acquisti_senza_spedizio
 // in questo file sarebbe una soglia che non si puo' cambiare senza
 // pubblicare, ed e' la regola di tutte le soglie di questo progetto.
 export const CHIAVE_SPEDIZIONE_PCT_ACQUISTI = "listino_acquisti_spedizione_pct";
+// la colonna «stima consumo personale» si spegne, e la scelta si
+// ricorda: 03/12/2026, «una colonna disattivabile»
+export const CHIAVE_STIMA_ACQUISTI = "listino_acquisti_stima_annua";
 export const SPEDIZIONE_PCT_DEFAULT = 30;
 
 // IL NOME DI UN REPARTO, non il suo numero: è quello che si legge sulla
