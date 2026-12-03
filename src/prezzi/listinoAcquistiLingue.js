@@ -21,7 +21,13 @@ export const LINGUE = ["it", "en", "zh"];
 export const PAROLE = {
   titolo:        { it: "Listino acquisti",      en: "Purchase price list", zh: "采购价目表" },
   prodotto:      { it: "Prodotto",              en: "Product",             zh: "产品" },
-  prezzo:        { it: "Prezzo di acquisto",    en: "Purchase price",      zh: "采购价" },
+  // 03/12/2026, parole del titolare: «nel listino in alto sui prezzi c'è
+  // scritto prezzo di acquisto, ma deve diventare: prezzo di acquisto
+  // attuale da abbassare». Non è una didascalia: questo foglio va al
+  // fornitore, e l'intestazione dice a che cosa serve il foglio.
+  prezzo:        { it: "Prezzo di acquisto attuale da abbassare",
+                   en: "Current purchase price · to be reduced",
+                   zh: "当前采购价 · 需下调" },
   // «senza spedizione» NON c'è più: il titolare l'ha fatta togliere dal
   // foglio il 02/12/2026 (quel 30% è un conto nostro, e il fornitore non
   // deve sapere come ci formiamo il prezzo). La voce è tolta invece di

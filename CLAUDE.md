@@ -1742,6 +1742,23 @@ listino che le scrive tutte uguali si legge come tradotto male.
 pagina, e la pagina se li prende quando si apre. Un lavoro notturno in
 più sarebbe una cosa da sorvegliare per niente.
 
+**L'INTESTAZIONE DEI PREZZI DICE A COSA SERVE IL FOGLIO** (03/12/2026,
+parole del titolare: «nel listino in alto sui prezzi c'è scritto prezzo
+di acquisto, ma deve diventare: prezzo di acquisto attuale da
+abbassare»). Non è una didascalia: questo foglio va al fornitore, e
+l'intestazione dice perché glielo si manda. Nelle tre lingue —
+«Current purchase price · to be reduced», «当前采购价 · 需下调».
+
+**Ed è tre volte più lunga di prima**, quindi si **restringe invece di
+accavallarsi**: un titolo che sborda finisce stampato sopra quello della
+colonna accanto, ed è il guasto del 18/11/2026 sul listino rivenditori,
+dove non si capiva più quale numero stesse sotto quale colonna. Lo
+spazio è quello che resta a destra delle tre righe «PRODOTTO»; oggi
+entra a misura piena sia con tre monete sia col solo euro (provato
+leggendo le posizioni nel PDF: il titolo parte a x=382, «PRODOTTO» sta a
+106). In pagina non cambia niente: lì un'intestazione dei prezzi non
+c'è, la riga mostra il numero.
+
 **LE FOTO NOSTRE NON PASSAVANO DAL PONTE, e mancavano da sempre**
 (02/12/2026 sera, il titolare su una riga senza immagine: «perché qui
 manca l'immagine? sul listino c'è»). `immagine-prodotto` è la edge
@@ -2028,7 +2045,7 @@ Migrazioni `20261202180000` (il secchio del font), `20261202190000` (i
 nomi tradotti), `20261202200000` (la vista degli acquisti) e
 `20261202210000` (il controllo 26) — rollback dentro ognuna, nessun dato
 toccato tranne le traduzioni. Prove in
-`prove/listino-acquisti.test.jsx` (84): le regole e i loro bordi, la
+`prove/listino-acquisti.test.jsx` (85): le regole e i loro bordi, la
 pagina **montata e le due spunte premute davvero** (compreso il controllo
 che scrivano nella chiave giusta e non in quella dell'altro listino), e
 il **PDF generato per davvero** — con le esclusioni, con un logo

@@ -910,6 +910,23 @@ describe("il PDF esce davvero", () => {
     expect(chieste[0]).toContain("/functions/v1/immagine-prodotto?url=");
   });
 
+  it("l'intestazione dei prezzi dice a cosa serve il foglio", () => {
+    // 03/12/2026, parole del titolare: «nel listino in alto sui prezzi
+    // c'è scritto prezzo di acquisto, ma deve diventare: prezzo di
+    // acquisto attuale da abbassare». Questo foglio va al fornitore, e
+    // l'intestazione dice perché glielo si manda.
+    expect(PAROLE.prezzo.it).toBe("Prezzo di acquisto attuale da abbassare");
+    expect(PAROLE.prezzo.en).toContain("to be reduced");
+    expect(PAROLE.prezzo.zh).toContain("需下调");
+    // ED È TRE VOLTE PIÙ LUNGA DI PRIMA: un titolo che sborda finisce
+    // stampato sopra quello della colonna accanto — il guasto del
+    // 18/11/2026 sul listino rivenditori — quindi si restringe invece
+    // di accavallarsi.
+    const sorgente = senzaCommenti(fs.readFileSync(path.join(process.cwd(), "src", "prezzi", "listinoAcquistiPdf.js"), "utf8"));
+    expect(sorgente).toContain("staDentro");
+    expect(sorgente).toContain("spazioTitolo");
+  });
+
   it("un logo illeggibile non ferma il foglio", async () => {
     // un listino senza marchio è meno grave di un listino che non esce
     database();

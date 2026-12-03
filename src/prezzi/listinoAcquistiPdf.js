@@ -273,9 +273,31 @@ export async function creaListinoAcquistiPdf(righe, {
     pagina.drawText(PAROLE.prodotto.it.toUpperCase(), { x: xNome, y: y - 6, size: 7.5, font: grassetto, color: colore(GRIGIO) });
     pagina.drawText(soloWinAnsi(PAROLE.prodotto.en), { x: xNome, y: y - 15, size: 7, font: normale, color: colore(GRIGIO) });
     scriviCinese(PAROLE.prodotto.zh, xNome, y - 25, 7.5, GRIGIO);
-    scriviDestra(PAROLE.prezzo.it.toUpperCase(), colonne[colonne.length - 1].destra, y - 6, grassetto, 7.5, GRIGIO);
-    scriviDestra(PAROLE.prezzo.en, colonne[colonne.length - 1].destra, y - 15, normale, 7, GRIGIO);
-    scriviCineseDestra(PAROLE.prezzo.zh, colonne[colonne.length - 1].destra, y - 25, 7.5, GRIGIO);
+    // L'INTESTAZIONE DEI PREZZI SI RESTRINGE SE NON CI STA. Dal
+    // 03/12/2026 non dice piu' «Prezzo di acquisto» ma «Prezzo di
+    // acquisto attuale da abbassare» — tre volte piu' lunga — e un
+    // titolo che sborda finisce stampato SOPRA quello della colonna
+    // accanto: e' il guasto del 18/11/2026 sul listino rivenditori, dove
+    // non si capiva piu' quale numero stesse sotto quale colonna. Lo
+    // spazio e' quello che resta a destra delle tre righe «PRODOTTO».
+    const largoProdotto = Math.max(
+      grassetto.widthOfTextAtSize(PAROLE.prodotto.it.toUpperCase(), 7.5),
+      normale.widthOfTextAtSize(soloWinAnsi(PAROLE.prodotto.en), 7),
+    );
+    const spazioTitolo = colonne[colonne.length - 1].destra - (xNome + largoProdotto + 12);
+    const staDentro = (testo, font, dim) => {
+      let d = dim;
+      while (d > 5 && font.widthOfTextAtSize(soloWinAnsi(testo), d) > spazioTitolo) d -= 0.25;
+      return d;
+    };
+    const titoloIt = PAROLE.prezzo.it.toUpperCase();
+    scriviDestra(titoloIt, colonne[colonne.length - 1].destra, y - 6, grassetto, staDentro(titoloIt, grassetto, 7.5), GRIGIO);
+    scriviDestra(PAROLE.prezzo.en, colonne[colonne.length - 1].destra, y - 15, normale, staDentro(PAROLE.prezzo.en, normale, 7), GRIGIO);
+    if (cinese) {
+      let dz = 7.5;
+      while (dz > 5 && cinese.widthOfTextAtSize(PAROLE.prezzo.zh, dz) > spazioTitolo) dz -= 0.25;
+      scriviCineseDestra(PAROLE.prezzo.zh, colonne[colonne.length - 1].destra, y - 25, dz, GRIGIO);
+    }
     // il codice della moneta sopra la sua colonna: è quello che si cerca
     colonne.forEach((col) => scriviDestra(col.codice, col.destra, y - 35, grassetto, 7.5, NAVY));
     pagina.drawLine({ start: { x: MARGINE, y: y - 42 }, end: { x: destraPagina, y: y - 42 }, thickness: 0.8, color: colore(BORDO) });
