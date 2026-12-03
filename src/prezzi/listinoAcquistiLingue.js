@@ -48,8 +48,8 @@ export const PAROLE = {
   stima:         { it: "Stima consumo personale",
                    en: "Estimated own consumption",
                    zh: "自用预计消耗量" },
-  stimaNota:     { it: "quantità e importi della colonna «stima consumo personale» sono il nostro consumo interno, non una previsione di vendita",
-                   en: "quantities and amounts in the «estimated own consumption» column are our internal usage, not a sales forecast",
+  stimaNota:     { it: "le quantità della colonna «stima consumo personale» sono il nostro consumo interno, non una previsione di vendita",
+                   en: "quantities in the «estimated own consumption» column are our internal usage, not a sales forecast",
                    zh: "「自用预计消耗量」一栏为我方内部用量，非销售预测" },
   annuo:         { it: "all'anno",              en: "per year",            zh: "每年" },
   kit:           { it: "kit · costo dalla distinta", en: "kit · cost from bill of materials", zh: "套装 · 按清单计价" },
@@ -174,25 +174,6 @@ export function scriviImporto(valore, codice) {
   if (valore == null) return "-";
   const fisso = Number(valore).toFixed(2);
   return codice === "USD" ? fisso : fisso.replace(".", ",");
-}
-
-/**
- * Come `scriviImporto`, ma con le MIGLIAIA separate.
- *
- * Serve alla colonna della stima e solo a lei: un prezzo unitario sta
- * sotto i cento euro e il punto non serve, un consumo annuo no —
- * «2400,00» accanto a «10,00» si legge male, e su un foglio di
- * duecento righe quello che si legge male non si legge.
- */
-export function scriviImportoGrande(valore, codice) {
-  if (valore == null) return "-";
-  const n = Number(valore);
-  if (!Number.isFinite(n)) return "-";
-  const [intero, dec] = n.toFixed(2).split(".");
-  const segno = intero.startsWith("-") ? "-" : "";
-  const cifre = segno ? intero.slice(1) : intero;
-  const gruppi = cifre.replace(/\B(?=(\d{3})+(?!\d))/g, codice === "USD" ? "," : ".");
-  return codice === "USD" ? `${segno}${gruppi}.${dec}` : `${segno}${gruppi},${dec}`;
 }
 
 export function conSimbolo(valore, moneta) {

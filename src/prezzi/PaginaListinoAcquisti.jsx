@@ -35,7 +35,7 @@ import {
 } from "./listinoAcquistiLingue.js";
 import { creaListinoAcquistiPdf, caricaFontCinese, cineseSenzaGlifo, FONT_CINESE_SECCHIO, FONT_CINESE_FILE, sembraUnFont } from "./listinoAcquistiPdf.js";
 import { leggiCambiDelGiorno, cambiDiversi, frasesuiCambi, scriviCambio, FONTE_MANO } from "./cambi.js";
-import { stimeAnnue, euroAnnui, oggiLocale, finestraMisurata } from "./consumoAnnuo.js";
+import { stimeAnnue, oggiLocale, finestraMisurata } from "./consumoAnnuo.js";
 import { scaricaPdf } from "../file/pdf.js";
 import { supabase } from "../supabase.js";
 
@@ -346,16 +346,15 @@ export default function PaginaListinoAcquisti({
   // il totale della stima si fa SULLE RIGHE CHE ESCONO, non su tutte:
   // deve dire quello che il foglio dirà
   const totaleStima = useMemo(() => {
-    if (!stima) return { pezzi: 0, euro: 0, senza: 0 };
-    let pezzi = 0, euro = 0, senza = 0;
+    if (!stima) return { pezzi: 0, senza: 0 };
+    let pezzi = 0, senza = 0;
     nelPdf.forEach((r) => {
       const v = stima.stime.get(r.id);
       if (!v) { senza += 1; return; }
       pezzi += v.pezzi;
-      euro += euroAnnui(v.pezzi, prezzoDaStampare(r, opzioniPrezzo)) || 0;
     });
-    return { pezzi, euro: Math.round(euro * 100) / 100, senza };
-  }, [stima, nelPdf, opzioniPrezzo]);
+    return { pezzi, senza };
+  }, [stima, nelPdf]);
 
   const filtro = cerca.trim().toLowerCase();
 
@@ -433,7 +432,7 @@ export default function PaginaListinoAcquisti({
                   onChange={(e) => cambiaStima(e.target.checked)}
                   style={{ width: 20, height: 20, marginTop: 1, accentColor: NAVY, flex: "0 0 auto" }} />
                 <span style={{ ...fontBody, fontSize: 13.5, color: NAVY, lineHeight: 1.5 }}>
-                  <b>Stima consumo personale</b> — quanti pezzi di ogni prodotto consumiamo in un anno e quanto costano.
+                  <b>Stima consumo personale</b> — quanti pezzi di ogni prodotto consumiamo in un anno.
                   {" "}
                   <span style={{ color: MUTED }}>
                     Togli la spunta e la colonna sparisce, dalla pagina e dal foglio.
@@ -454,7 +453,7 @@ export default function PaginaListinoAcquisti({
             )}
             {stima && stima.stime.size > 0 && (
               <div data-totale-stima style={{ color: NAVY, marginTop: 4 }}>
-                <b>Stima consumo personale</b> di quello che esce nel foglio: <b>{totaleStima.pezzi}</b> pezzi all’anno, <b>€ {euroIt(totaleStima.euro)}</b> ai prezzi di questo foglio.
+                <b>Stima consumo personale</b> di quello che esce nel foglio: <b>{totaleStima.pezzi}</b> pezzi all’anno.
                 {totaleStima.senza > 0 && (
                   <> Per <b>{totaleStima.senza}</b> {totaleStima.senza === 1 ? "prodotto" : "prodotti"} non c’è da cosa stimare — non {totaleStima.senza === 1 ? "sta" : "stanno"} in nessun kit e non {totaleStima.senza === 1 ? "è stato comprato" : "sono stati comprati"} nell’ultimo anno — e la colonna scrive un trattino, non uno zero.</>
                 )}
@@ -812,7 +811,7 @@ export default function PaginaListinoAcquisti({
                           {stima && (
                             <div data-stima={r.nome} style={{ ...fontBody, fontSize: 11, color: stima.stime.get(r.id) ? NAVY : MUTED, marginTop: 3 }}>
                               {stima.stime.get(r.id)
-                                ? `${stima.stime.get(r.id).pezzi} pz · € ${euroIt(euroAnnui(stima.stime.get(r.id).pezzi, prezzoDaStampare(r, opzioniPrezzo)) || 0)}`
+                                ? `${stima.stime.get(r.id).pezzi} pz`
                                 : "—"}
                             </div>
                           )}

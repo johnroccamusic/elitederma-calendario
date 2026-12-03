@@ -15,8 +15,8 @@ import path from "node:path";
 import { rispondiCon } from "./preparazione.js";
 import { monta, attendi, clicca } from "./aiuto.js";
 import PaginaListinoAcquisti from "../src/prezzi/PaginaListinoAcquisti.jsx";
-import { stimeAnnue, euroAnnui, oggiLocale, unAnnoFa, mesiAvanti, meseDi, finestraMisurata, ultimoGiornoDi } from "../src/prezzi/consumoAnnuo.js";
-import { PAROLE, scriviImportoGrande } from "../src/prezzi/listinoAcquistiLingue.js";
+import { stimeAnnue, oggiLocale, unAnnoFa, mesiAvanti, meseDi, finestraMisurata, ultimoGiornoDi } from "../src/prezzi/consumoAnnuo.js";
+import { PAROLE } from "../src/prezzi/listinoAcquistiLingue.js";
 import { creaListinoAcquistiPdf } from "../src/prezzi/listinoAcquistiPdf.js";
 
 const OGGI = "2026-12-03";
@@ -125,20 +125,6 @@ describe("il conto", () => {
     expect(stime.size).toBe(0);
   });
 
-  it("gli euro dell'anno sono pezzi per il prezzo DEL FOGLIO", () => {
-    expect(euroAnnui(240, 7)).toBe(1680);      // con la spedizione tolta
-    expect(euroAnnui(240, 10)).toBe(2400);
-    // e «non lo so» non diventa zero
-    expect(euroAnnui(null, 10)).toBe(null);
-    expect(euroAnnui(240, null)).toBe(null);
-  });
-
-  it("l'importo annuo ha le migliaia separate", () => {
-    expect(scriviImportoGrande(2400, "EUR")).toBe("2.400,00");
-    expect(scriviImportoGrande(1234567.5, "EUR")).toBe("1.234.567,50");
-    expect(scriviImportoGrande(2400, "USD")).toBe("2,400.00");
-    expect(scriviImportoGrande(null, "EUR")).toBe("-");
-  });
 });
 
 describe("le parole", () => {
@@ -155,8 +141,38 @@ describe("le parole", () => {
     // vendergli — che è un'altra cosa, e lo impegnerebbe a tenere della
     // merce per noi
     expect(PAROLE.stimaNota.it).toContain("non una previsione di vendita");
+    // e NON parla di importi: sotto il numero non c'è nessun costo --
+    // era una mia iniziativa, tolta il 03/12/2026 su richiesta
+    expect(PAROLE.stimaNota.it).not.toContain("importi");
     expect(PAROLE.stimaNota.en).toContain("not a sales forecast");
     expect(PAROLE.stimaNota.zh).toContain("非销售预测");
+  });
+});
+
+describe("sotto il numero NON c'è un costo", () => {
+  // 03/12/2026: «non ti ho chiesto di avere sotto al numero del consumo
+  // annuo un costo. È una tua iniziativa che ti prego di eliminare».
+  // Tolto dalla riga, dal totale e dal foglio: lasciarlo in uno solo dei
+  // tre sarebbe la stessa iniziativa spostata altrove.
+  it("né in pagina, né nel totale, né nel PDF", async () => {
+    database();
+    const p = await monta(<PaginaListinoAcquisti onBack={() => {}} {...conStimaProps} />);
+    await attendi(200);
+    const celle = [...p.nodo.querySelectorAll("[data-stima]")].map((n) => n.textContent.trim());
+    expect(celle.every((t) => !t.includes("€"))).toBe(true);
+    expect(p.nodo.querySelector("[data-totale-stima]").textContent).not.toContain("€");
+
+    const pdf = fs.readFileSync(path.join(process.cwd(), "src", "prezzi", "listinoAcquistiPdf.js"), "utf8");
+    const i = pdf.indexOf("const v = stime.get(p.id);");
+    expect(pdf.slice(i, i + 700)).not.toContain("€");
+  });
+
+  it("e le due funzioni del costo non sono rimaste lì a far finta", () => {
+    // una cosa che sembra viva e non lo è è peggio di una che manca
+    const motore = fs.readFileSync(path.join(process.cwd(), "src", "prezzi", "consumoAnnuo.js"), "utf8");
+    const lingue = fs.readFileSync(path.join(process.cwd(), "src", "prezzi", "listinoAcquistiLingue.js"), "utf8");
+    expect(motore).not.toContain("euroAnnui");
+    expect(lingue).not.toContain("scriviImportoGrande");
   });
 });
 
@@ -278,7 +294,7 @@ describe("la pagina", () => {
     await attendi(200);
     const celle = [...p.nodo.querySelectorAll("[data-stima]")].map((n) => n.textContent.trim());
     expect(celle).toContain("—");
-    expect(celle.some((t) => t === "0 pz · € 0,00")).toBe(false);
+    expect(celle.some((t) => t === "0 pz")).toBe(false);
   });
 
   it("e se la stima non esce la pagina LO DICE, invece di tacere", async () => {

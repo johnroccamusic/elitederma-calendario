@@ -29,7 +29,7 @@ import {
   repartiDelListinoAcquisti, righeDelPdfAcquisti, totaleACosto, repartoDi,
   prezzoDaStampare, SPEDIZIONE_PCT_DEFAULT, testoCineseDelFoglio,
 } from "./listinoAcquisti.js";
-import { PAROLE, repartoTradotto, conteggioReparto, moneteDisponibili, importo, scriviImporto, scriviImportoGrande, cambiValidi } from "./listinoAcquistiLingue.js";
+import { PAROLE, repartoTradotto, conteggioReparto, moneteDisponibili, importo, scriviImporto, cambiValidi } from "./listinoAcquistiLingue.js";
 import { scriviCambio, FONTE_BCE } from "./cambi.js";
 
 const A4 = { larghezza: 595.28, altezza: 841.89 };
@@ -436,9 +436,13 @@ export async function creaListinoAcquistiPdf(righe, {
       if (conStima) {
         const v = stime.get(p.id);
         if (v) {
+          // SOLO I PEZZI. Sotto il numero ci avevo messo anche quanto
+          // costano in un anno: non era stato chiesto, e il titolare
+          // l'ha fatto togliere il 03/12/2026. Questa colonna dice
+          // quanto se ne consuma, e basta — il prezzo sta nelle colonne
+          // accanto, e moltiplicare per conto nostro è un numero in più
+          // che nessuno ha chiesto di leggere.
           scriviDestra(`${v.pezzi}`, destraStima, yPrezzo, grassetto, 10, NAVY);
-          const eu = inEuro == null ? null : Math.round(v.pezzi * inEuro * 100) / 100;
-          if (eu != null) scriviDestra(`€ ${scriviImportoGrande(eu, "EUR")}`, destraStima, yPrezzo - 11, normale, 8, GRIGIO);
         } else {
           scriviDestra("—", destraStima, yPrezzo, normale, 10, GRIGIO);
         }

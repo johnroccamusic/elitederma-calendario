@@ -179,19 +179,4 @@ export function stimeAnnue({
   return { stime, dal, al, daMese, aMese, mesiMisurati, classiMisurate };
 }
 
-/**
- * Quanto costa in un anno: pezzi × costo d'acquisto.
- *
- * Il PREZZO E' QUELLO DEL FOGLIO, cioe' quello che la riga stampa — con
- * la spunta della spedizione tolta, se c'e'. Prendere il costo pieno
- * mentre la riga accanto ne mostra un altro vorrebbe dire due numeri che
- * non si parlano sulla stessa riga.
- */
-export function euroAnnui(pezzi, prezzoDelFoglio) {
-  if (pezzi == null || prezzoDelFoglio == null) return null;
-  const n = Number(pezzi), p = Number(prezzoDelFoglio);
-  if (!Number.isFinite(n) || !Number.isFinite(p)) return null;
-  return Math.round(n * p * 100) / 100;
-}
-
 export { TREND_PIENO };

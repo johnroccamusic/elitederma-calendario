@@ -1762,6 +1762,17 @@ App.jsx è **un giro solo** su tutti gli ordini — e da cui adesso somma
 anche `pezziVendutiNelPeriodo`, così la regola di cosa conta sta in un
 posto solo.
 
+**SOTTO IL NUMERO NON C'È UN COSTO.** 03/12/2026: «non ti ho chiesto di
+avere sotto al numero del consumo annuo un costo. È una tua iniziativa
+che ti prego di eliminare». Era mia, e l'ho tolta da **tutti e tre** i
+posti — la riga in pagina, il totale e il foglio — perché lasciarla in
+uno solo sarebbe la stessa iniziativa spostata altrove. Con lei sono
+sparite `euroAnnui` e `scriviImportoGrande`, che non le chiamava più
+nessuno: una cosa che sembra viva e non lo è è peggio di una che manca.
+La colonna dice **quanto se ne consuma**, e basta; il prezzo sta nelle
+colonne accanto. Due prove lo inchiodano, una sul foglio generato e una
+sulle due funzioni che non devono tornare.
+
 **IL NUMERO È UNO, ed è «al ritmo»** (sua scelta: «va bene, ma non serve
 indicare che sono misurati»). La proiezione ne dà due — «con quello che
 è a calendario» e «al ritmo dei mesi misurati» — e a un anno di distanza
@@ -1792,8 +1803,8 @@ regola si prova rossa. È la stessa lezione di `importo(null)` del
 
 **LA COLONNA VA ANCHE NEL FOGLIO**, ed è una decisione sua («sì, voglio
 dargli l'informazione»): quei numeri li legge il fornitore. Per questo
-il piede scrive, su **ogni** pagina e in tre lingue, che sono il nostro
-consumo interno e **non una previsione di vendita** — una colonna di
+il piede scrive, su **ogni** pagina e in tre lingue, che **le quantità**
+sono il nostro consumo interno e **non una previsione di vendita** — una colonna di
 quantità accanto a dei prezzi, senza una parola, si capisce come quanto
 pensiamo di *vendergli*, che è un'altra cosa e lo impegnerebbe a tenere
 della merce per noi. Il piede cresce di una riga, e il contenuto si
