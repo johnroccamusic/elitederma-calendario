@@ -3189,7 +3189,8 @@ l'invio». Quello che mancava:
 **Una campagna in invio resta chiusa in scrittura, e non è una
 dimenticanza:** duecento persone hanno ricevuto *quel* testo, e cambiarlo
 a metà vorrebbe dire due mail diverse spedite con lo stesso nome. Una
-prova lo inchioda.
+prova lo inchioda. **(Superato il 03/12/2026: il testo si corregge e il
+testo di prima si archivia — vedi il capitolo qui sotto.)**
 
 **«USA QUESTO TESTO PER UNA CAMPAGNA NUOVA»**, nello storico (chiesto lo
 stesso giorno: «nelle campagne già usate… nello storico delle campagne»).
@@ -3266,6 +3267,66 @@ pretende che l'esclusione guardi solo le *altre* campagne e non conti
 tutte e 18 da sola in 14 secondi — è il banco sotto carico, non il codice.
 Resta la regola: davanti a una prova rossa si guarda prima se era rossa
 anche prima.
+
+### Il testo di una campagna si corregge a invio iniziato (03/12/2026)
+
+Il titolare, con una campagna ferma e **4.508 mail ancora in coda**: «se
+voglio riprendere l'invio delle mail che si erano bloccate… e volessi
+cambiare una parte del testo prima di fare "riprendi l'invio", per
+favore mi attivi la possibilità di scrivere nel messaggio: perché non me
+lo fa fare».
+
+**NON GLIELO FACEVA FARE PER UNA RAGIONE**, scritta il 24/11/2026:
+cambiare il testo a metà vuol dire **due mail diverse spedite sotto lo
+stesso nome**, e nessun modo di sapere chi ha ricevuto cosa. La ragione
+resta vera — ma il rimedio non è tenere la porta chiusa, è **archiviare
+il testo di prima**. `crm_campagna_cambia_testo` (migrazione
+`20261203120000`) mette la versione sostituita in
+`crm_campagne.testi_precedenti` con **quante mail erano già partite** in
+quel momento, poi scrive la nuova. Da lì, dopo, si ricostruisce chi ha
+letto che cosa: chi è partito prima del cambio ha il testo archiviato.
+
+**Tre cose che la funzione fa e che il browser non deve rifare.** Il
+conto delle già partite lo fa **lei**, dentro la stessa transazione del
+cambio (`for update` sulla riga), o fra il conteggio e la scrittura
+potrebbero partirne altre. L'archivio si scrive **solo se il testo
+cambia davvero e solo se qualcuno l'ha già ricevuto**: su una bozza non
+c'è niente da ricordare, e un salvataggio che non tocca una virgola non
+è una versione nuova (provato). E **una campagna `inviata` o `annullata`
+si rifiuta**: lì non parte più niente, quindi riscriverne il testo non
+cambierebbe nessuna mail — cambierebbe solo la memoria di che cosa è
+stato mandato, cioè falsificherebbe un fatto.
+
+**DUE BLOCCHI DOVE PRIMA CE N'ERA UNO.** Il testo si apre a invio
+iniziato; **il pubblico no**. Non è la stessa cosa: correggere il testo
+tocca chi deve **ancora** ricevere, rifare i destinatari tocca chi ha
+**già** ricevuto. Quindi niente «Scegli i destinatari», niente «Rifai i
+destinatari», niente spunta «escludi quelle già spedite» — e i filtri
+non si riscrivono nemmeno salvando, perché sarebbero una regola che non
+vale più per nessuno.
+
+**E LE IMMAGINI SEGUONO IL TESTO.** Il 01/12 erano chiuse insieme a
+tutto il resto; tenerle chiuse adesso vorrebbe dire poter correggere una
+parola e **non** poter sostituire la locandina sbagliata che le sta
+accanto. Su una campagna spedita restano chiuse.
+
+**Si dice prima, coi numeri.** La pagina scrive, su una campagna in
+invio, quante sono già partite e quante restano in coda, che chi resta
+riceverà il testo salvato adesso, che **le già partite non si possono
+richiamare** e che il testo di prima resta archiviato; più quante volte
+è già stato cambiato. E prima di salvare chiede conferma ripetendo i due
+numeri. Una decisione che si può volere — ed è il motivo per cui questa
+porta è stata aperta — non deve succedere senza che chi preme lo sappia.
+
+Provata in transazione annullata sulla campagna vera («Copia di Copia di
+KATIA anche contattati», 4.508 in coda): primo cambio → **101 già
+partite** archiviate, secondo salvataggio con lo stesso testo → nessuna
+versione in più, e su una campagna `inviata` → rifiutato. Prove in
+`prove/campagna-a-gruppi.test.jsx` (26) e
+`prove/immagini-nelle-mail.test.jsx` (25) — **due prove di novembre e
+dicembre sono state riscritte**, col perché accanto, perché
+inchiodavano la regola di prima. **Provata rossa** facendo salvare il
+testo con un update normale invece che dalla funzione che archivia.
 
 ### «Calcolo consumi»: quanto servirà, in funzione dei corsi (24/11/2026)
 

@@ -254,9 +254,25 @@ describe("il gesto, nell'editor vero", () => {
     expect(nodo.querySelector("[data-editor]").innerHTML).not.toContain("<img");
   });
 
-  it("su una campagna in invio non si carica niente: duecento persone hanno già quel testo", async () => {
-    rispondiCon({ intestazione_societa: {}, crm_campagne_destinatari: [] });
+  it("su una campagna in invio si carica, perché il testo si corregge", async () => {
+    // IL 01/12/2026 QUESTA PROVA DICEVA IL CONTRARIO, insieme al blocco
+    // del 24/11 su tutta la scrittura. Il 03/12 il titolare, con 4.508
+    // mail ancora in coda: «mi attivi la possibilità di scrivere nel
+    // messaggio». Aperto il testo, le immagini sono parte del testo —
+    // tenerle chiuse vorrebbe dire poter correggere una parola e non
+    // poter sostituire la locandina sbagliata che le sta accanto.
+    // Quello che protegge chi ha già ricevuto non è il lucchetto: è
+    // l'archivio del testo di prima (`crm_campagna_cambia_testo`).
+    rispondiCon({ intestazione_societa: {}, crm_campagne_destinatari: [], crm_campagne_riepilogo: [] });
     const { nodo } = await monta(<ComponiMail campagnaIniziale={{ ...CAMPAGNA, stato: "in_invio", inviate: 200 }} />);
+    expect(nodo.querySelector('[data-carica-immagine] input[type="file"]').disabled).toBe(false);
+  });
+
+  it("ma su una campagna SPEDITA no: lì non parte più niente", async () => {
+    // riscrivere il testo di una campagna chiusa non cambierebbe nessuna
+    // mail: cambierebbe solo la memoria di che cosa è stato mandato
+    rispondiCon({ intestazione_societa: {}, crm_campagne_destinatari: [] });
+    const { nodo } = await monta(<ComponiMail campagnaIniziale={{ ...CAMPAGNA, stato: "inviata", inviate: 200 }} />);
     expect(nodo.querySelector('[data-carica-immagine] input[type="file"]').disabled).toBe(true);
   });
 });

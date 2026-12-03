@@ -321,7 +321,39 @@ export default function ComponiMail({ campagnaIniziale = null, filtri = {}, rias
   }, [campagnaIniziale?.id]);
 
   const stato = campagna?.stato || "bozza";
-  const bloccata = stato === "inviata" || stato === "annullata" || stato === "in_invio";
+  // DUE BLOCCHI, NON UNO. Fino al 03/12/2026 era uno solo e teneva
+  // chiusa anche una campagna IN INVIO: il titolare, con 4.508 mail
+  // ancora in coda, non poteva correggere una parola prima di
+  // riprendere. La ragione del blocco (24/11) resta vera — duecento
+  // persone hanno ricevuto QUEL testo — ma il rimedio non e' tenere la
+  // porta chiusa, e' ARCHIVIARE il testo di prima: cosi' si sa ancora
+  // chi ha ricevuto cosa. Vedi `crm_campagna_cambia_testo`.
+  //
+  // IL PUBBLICO invece resta chiuso a invio iniziato, e non e' la stessa
+  // cosa: cambiare il testo tocca chi deve ancora ricevere, rifare i
+  // destinatari tocca chi ha gia' ricevuto.
+  const testoBloccato = stato === "inviata" || stato === "annullata";
+  const pubblicoBloccato = testoBloccato || stato === "in_invio";
+  const inInvio = stato === "in_invio";
+  const bloccata = pubblicoBloccato;
+
+  // QUANTE SONO GIA' PARTITE, per poterlo DIRE prima di cambiare il
+  // testo. I conti li fa il database (`crm_campagne_riepilogo`, dal
+  // 24/11/2026): contarli qui leggendo le righe vorrebbe dire i numeri
+  // delle prime mille, che e' il guasto che quella vista ha chiuso.
+  const [conti, setConti] = useState(null);
+  useEffect(() => {
+    if (!inInvio || !campagna?.id) { setConti(null); return undefined; }
+    let vivo = true;
+    supabase.from("crm_campagne_riepilogo").select("*").eq("campagna_id", campagna.id).maybeSingle()
+      .then(({ data }) => { if (vivo) setConti(data || null); });
+    return () => { vivo = false; };
+  }, [inInvio, campagna?.id]);
+  const inCoda = conti?.in_coda || 0;
+  const giaPartite = Math.max(0, (conti?.destinatari || 0) - inCoda);
+  const testoCambiato = (campagna?.oggetto || "") !== oggetto.trim()
+    || (campagna?.corpo_html || "") !== corpoHtml;
+  const versioniPrecedenti = Array.isArray(campagna?.testi_precedenti) ? campagna.testi_precedenti.length : 0;
   // i filtri che scelgono il PUBBLICO: `escludi_gia_spedite` non lo e' —
   // dice cosa togliere, non chi prendere
   const filtriPubblico = Object.entries({ ...(campagna?.filtri || filtri || {}) })
@@ -348,6 +380,28 @@ export default function ComponiMail({ campagnaIniziale = null, filtri = {}, rias
     const filtriVivi = { ...(campagna?.filtri || filtri || {}), escludi_gia_spedite: escludiGiaSpedite };
     const campi = { nome: nome.trim() || nomeProposto(riassunto), oggetto: oggetto.trim(), corpo_html: corpoHtml, filtri: filtriVivi, aggiornata_il: new Date().toISOString() };
     if (campagna?.id) {
+      // A INVIO INIZIATO IL TESTO PASSA DALLA FUNZIONE CHE LO ARCHIVIA.
+      // Scriverlo con un update normale vorrebbe dire una campagna sola
+      // con due contenuti e nessun modo di sapere chi ha ricevuto cosa:
+      // e' la ragione per cui fino al 03/12/2026 quei campi erano
+      // chiusi. E i FILTRI non si toccano — con l'invio partito il
+      // pubblico e' congelato, e riscriverli sarebbe scrivere una
+      // regola che non vale piu' per nessuno.
+      if (inInvio) {
+        const { data: esito, error: e1 } = await supabase.rpc("crm_campagna_cambia_testo", {
+          p_campagna: campagna.id, p_oggetto: campi.oggetto, p_corpo: campi.corpo_html, p_chi: utente || null,
+        });
+        if (e1) throw new Error(e1.message);
+        if (!esito?.ok) {
+          throw new Error(esito?.motivo === "campagna_chiusa"
+            ? "Questa campagna è chiusa: non parte più niente, quindi riscriverne il testo cambierebbe solo la memoria di cosa è stato mandato."
+            : "Il testo non si è salvato.");
+        }
+        const { data, error } = await supabase.from("crm_campagne")
+          .update({ nome: campi.nome, aggiornata_il: campi.aggiornata_il }).eq("id", campagna.id).select("*").maybeSingle();
+        if (error) throw new Error(error.message);
+        setCampagna(data); return data;
+      }
       const { data, error } = await supabase.from("crm_campagne").update(campi).eq("id", campagna.id).select("*").maybeSingle();
       if (error) throw new Error(error.message);
       setCampagna(data); return data;
@@ -365,6 +419,18 @@ export default function ComponiMail({ campagnaIniziale = null, filtri = {}, rias
   // l'area «Campagne» tiene anche quelle sospese, da cui si rientra e si
   // finisce la spedizione.
   async function salva() {
+    // SI DICE PRIMA, COI NUMERI. Cambiare il testo a invio iniziato vuol
+    // dire che due gruppi di persone ricevono due mail diverse sotto lo
+    // stesso nome: e' una cosa che si puo' volere — ed e' il motivo per
+    // cui questa porta e' stata aperta — ma non una cosa che deve
+    // succedere senza che chi preme lo sappia.
+    if (inInvio && testoCambiato) {
+      const ok = window.confirm(
+        `${numero(giaPartite)} ${giaPartite === 1 ? "mail è già partita" : "mail sono già partite"} con il testo di prima, e ${numero(inCoda)} ${inCoda === 1 ? "deve" : "devono"} ancora partire.\n\n`
+        + "Salvando, chi resta in coda riceve il testo NUOVO: quelle già partite non si possono richiamare.\n\n"
+        + "Il testo di prima resta archiviato sulla campagna, così dopo si sa chi ha ricevuto cosa.");
+      if (!ok) return;
+    }
     setSalvando(true); setMsg(null);
     try {
       const c = await assicuraCampagna();
@@ -563,20 +629,43 @@ export default function ComponiMail({ campagnaIniziale = null, filtri = {}, rias
           {campagna?.creata_da ? ` · scritta da ${campagna.creata_da}` : ""}
         </div>
 
+        {/* IL TESTO SI PUO' CAMBIARE, E SI DICE COSA VUOL DIRE.
+            03/12/2026, il titolare con 4.508 mail ancora in coda: «mi
+            attivi la possibilità di scrivere nel messaggio, perché non
+            me lo fa fare». Non glielo faceva fare il blocco del
+            24/11, messo perché cambiare il testo a metà vuol dire due
+            mail diverse sotto lo stesso nome. Adesso si può, e la
+            riga qui sotto dice esattamente quello che succede. */}
+        {inInvio && (
+          <div data-testo-in-invio style={{ ...fontBody, fontSize: 12.5, color: "#8A6D1D", background: "#FFF8E6", border: "1px solid #E8DCBA", borderRadius: 12, padding: "10px 12px", marginBottom: 14, lineHeight: 1.55 }}>
+            <b>Invio iniziato: il testo si può ancora correggere.</b>{" "}
+            {conti
+              ? <>{numero(giaPartite)} {giaPartite === 1 ? "mail è già partita" : "mail sono già partite"}, {numero(inCoda)} {inCoda === 1 ? "è" : "sono"} ancora in coda — e chi resta in coda riceverà il testo che salvi adesso.</>
+              : <>Chi è ancora in coda riceverà il testo che salvi adesso.</>}
+            {" "}Quelle già partite non si possono richiamare, e il testo di prima resta <b>archiviato sulla campagna</b>: così dopo si sa chi ha ricevuto cosa.
+            {versioniPrecedenti > 0 && (
+              <div data-versioni-testo={versioniPrecedenti} style={{ marginTop: 4 }}>
+                Il testo è già stato cambiato <b>{versioniPrecedenti === 1 ? "una volta" : `${versioniPrecedenti} volte`}</b> a invio iniziato.
+              </div>
+            )}
+            {" "}I <b>destinatari</b> invece restano come sono: a invio partito il pubblico è congelato.
+          </div>
+        )}
+
         <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(min(420px, 100%), 1fr))", alignItems: "start" }}>
           {/* a sinistra si scrive */}
           <div style={{ background: "#fff", border: `1px solid ${CREAM_BORDER}`, borderRadius: 14, padding: 16, display: "grid", gap: 12 }}>
             <label>
               <span style={etichetta}>Nome della campagna (solo per voi)</span>
-              <input value={nome} onChange={(e) => setNome(e.target.value)} disabled={bloccata} style={{ ...inputStyle, width: "100%", minWidth: 0 }} />
+              <input value={nome} onChange={(e) => setNome(e.target.value)} disabled={testoBloccato} style={{ ...inputStyle, width: "100%", minWidth: 0 }} />
             </label>
             <label>
               <span style={etichetta}>Oggetto</span>
-              <input value={oggetto} onChange={(e) => setOggetto(e.target.value)} disabled={bloccata} placeholder="Es. {nome}, a novembre il corso Microblading arriva a {comune}" style={{ ...inputStyle, width: "100%", minWidth: 0 }} data-oggetto />
+              <input value={oggetto} onChange={(e) => setOggetto(e.target.value)} disabled={testoBloccato} placeholder="Es. {nome}, a novembre il corso Microblading arriva a {comune}" style={{ ...inputStyle, width: "100%", minWidth: 0 }} data-oggetto />
             </label>
             <div>
               <span style={etichetta}>Testo</span>
-              <Editor htmlIniziale={campagnaIniziale?.corpo_html || ""} onCambia={setCorpoHtml} disabilitato={bloccata} cartella={campagna?.id || "bozze"} />
+              <Editor htmlIniziale={campagnaIniziale?.corpo_html || ""} onCambia={setCorpoHtml} disabilitato={testoBloccato} cartella={campagna?.id || "bozze"} />
               <div style={{ ...fontBody, fontSize: 11.5, color: MUTED, marginTop: 6, lineHeight: 1.5 }}>
                 In fondo a ogni mail vanno da soli chi siamo, perché la persona la riceve e il link per non riceverne più: non si tolgono.
               </div>
@@ -614,7 +703,7 @@ export default function ComponiMail({ campagnaIniziale = null, filtri = {}, rias
               </label>
             )}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              {!bloccata && <Button variant="ghost" onClick={salva} disabled={salvando}>Salva campagna</Button>}
+              {!testoBloccato && <Button variant="ghost" onClick={salva} disabled={salvando}>Salva campagna</Button>}
               {onApriCampagne && <Button variant="ghost" onClick={onApriCampagne} disabled={invio?.inCorso} title="Le campagne in corso, anche sospese: da lì si rientra e si finisce">Campagne</Button>}
               {/* su una campagna CHIUSA in scrittura (in invio, spedita,
                   annullata) il testo si legge e non si tocca: l'unico modo
@@ -625,7 +714,7 @@ export default function ComponiMail({ campagnaIniziale = null, filtri = {}, rias
                   Usa questo testo
                 </Button>
               )}
-              {!bloccata && <Button variant="ghost" onClick={prova} disabled={salvando}>Mandami una prova</Button>}
+              {!testoBloccato && <Button variant="ghost" onClick={prova} disabled={salvando}>Mandami una prova</Button>}
               {!bloccata && onSelezionaDestinatari && (
                 <Button variant={senzaPubblico && !campagna?.totale_destinatari ? undefined : "ghost"} onClick={scegliDestinatari} disabled={salvando} title="Porta alla lista contatti, con i filtri: regione, corso, operatore, esito…">
                   Scegli i destinatari

@@ -184,15 +184,69 @@ describe("«Salva campagna», e l'area da cui si riprende", () => {
   });
 });
 
-describe("una campagna in invio non si riscrive", () => {
-  it("niente spunta e niente «Salva campagna» a invio iniziato, ma si va alle Campagne e si riprende", async () => {
-    rispondiCon({ intestazione_societa: {}, crm_campagne_destinatari: [] });
+describe("una campagna in invio: il testo SI riscrive, il pubblico no", () => {
+  // IL 24/11/2026 QUESTA PROVA DICEVA IL CONTRARIO, e la regola era
+  // giusta per il motivo scritto allora: duecento persone hanno gia'
+  // ricevuto QUEL testo, e cambiarlo a meta' vuol dire due mail diverse
+  // spedite con lo stesso nome.
+  //
+  // Il 03/12/2026 il titolare, con 4.508 mail ancora in coda: «se
+  // volessi cambiare una parte del testo prima di fare "riprendi
+  // l'invio", per favore mi attivi la possibilita' di scrivere nel
+  // messaggio: perche' non me lo fa fare». La ragione di prima resta
+  // vera, ma il rimedio non e' tenere la porta chiusa: e' ARCHIVIARE il
+  // testo di prima (`crm_campagna_cambia_testo`), cosi' dopo si sa
+  // ancora chi ha ricevuto cosa.
+  it("il testo si corregge, e la pagina dice cosa vuol dire", async () => {
+    rispondiCon({ intestazione_societa: {}, crm_campagne_destinatari: [], crm_campagne_riepilogo: [] });
     const { nodo: contenitore } = await monta(<ComponiMail campagnaIniziale={IN_CORSO} onApriCampagne={() => {}} />);
-    // duecento persone hanno gia' ricevuto QUESTO testo: cambiarlo adesso
-    // vorrebbe dire due mail diverse spedite con lo stesso nome
+    await attendi();
+    const testi = [...contenitore.querySelectorAll("button")].map((b) => b.textContent);
+    expect(testi).toContain("Salva campagna");
+    expect(contenitore.querySelector("[data-oggetto]").disabled).toBe(false);
+    // e lo DICE, invece di lasciarlo scoprire dopo
+    const avviso = contenitore.querySelector("[data-testo-in-invio]");
+    expect(avviso, "manca la riga che spiega cosa succede").toBeTruthy();
+    expect(avviso.textContent).toContain("il testo si può ancora correggere");
+    expect(avviso.textContent).toContain("archiviato sulla campagna");
+  });
+
+  it("salvando, il testo passa dalla funzione che ARCHIVIA quello di prima", async () => {
+    // un update normale su `crm_campagne` lascerebbe una campagna sola
+    // con due contenuti e nessun modo di sapere chi ha ricevuto cosa:
+    // e' esattamente il guasto che il blocco del 24/11 evitava
+    const chiamate = [];
+    rispondiCon({
+      intestazione_societa: {}, crm_campagne_destinatari: [],
+      crm_campagne_riepilogo: [{ campagna_id: IN_CORSO.id, in_coda: 4508, destinatari: 4609 }],
+      "rpc/crm_campagna_cambia_testo": (corpo) => { chiamate.push(corpo); return { ok: true, gia_partite: 101, versioni: 1 }; },
+      crm_campagne: [{ ...IN_CORSO, oggetto: "Oggetto nuovo" }],
+    });
+    window.confirm = () => true;
+    const { nodo: contenitore, ...p } = await monta(<ComponiMail campagnaIniziale={IN_CORSO} onApriCampagne={() => {}} />);
+    await attendi();
+    // la riga dice i numeri veri, presi dal riepilogo del database
+    expect(contenitore.querySelector("[data-testo-in-invio]").textContent).toMatch(cifra(4508));
+    const campo = contenitore.querySelector("[data-oggetto]");
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    await act(async () => { setter.call(campo, "Oggetto nuovo"); campo.dispatchEvent(new Event("input", { bubbles: true })); });
+    await clicca([...contenitore.querySelectorAll("button")].find((b) => b.textContent === "Salva campagna"));
+    await attendi(120);
+    expect(chiamate.length, "il salvataggio non e' passato da crm_campagna_cambia_testo").toBe(1);
+    expect(chiamate[0].p_oggetto).toBe("Oggetto nuovo");
+    expect(chiamate[0].p_campagna).toBe(IN_CORSO.id);
+  });
+
+  it("ma il PUBBLICO resta congelato: non si rifanno i destinatari", async () => {
+    // cambiare il testo tocca chi deve ancora ricevere; rifare i
+    // destinatari tocca chi ha gia' ricevuto, ed e' un'altra cosa
+    rispondiCon({ intestazione_societa: {}, crm_campagne_destinatari: [], crm_campagne_riepilogo: [] });
+    const { nodo: contenitore } = await monta(<ComponiMail campagnaIniziale={IN_CORSO} onApriCampagne={() => {}} />);
+    await attendi();
     expect(contenitore.querySelector("[data-escludi-gia-spedite]")).toBeNull();
     const testi = [...contenitore.querySelectorAll("button")].map((b) => b.textContent);
-    expect(testi).not.toContain("Salva campagna");
+    expect(testi).not.toContain("Scegli i destinatari");
+    expect(testi.join(" ")).not.toContain("destinatari pronti");
     expect(testi).toContain("Campagne");
     expect(testi.join(" ")).toContain("Riprendi l'invio");
   });
