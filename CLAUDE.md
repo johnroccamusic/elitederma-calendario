@@ -2526,6 +2526,64 @@ cassetto, e chi preleva deve saperlo. Ogni flusso ha la sua data: le buste
 quella del rientro, le vendite quella dell'ordine, le spese quella del
 pagamento. Prove in `prove/cassa-contanti-per-mese.test.jsx`.
 
+### Il tracking delle spedizioni dei fornitori (04/12/2026)
+
+Chiesto dal titolare: «nella sezione riordini aggiungi il tracking delle
+spedizioni dei fornitori». Di un ordine si sapeva solo **quando** era
+stato fatto: misurato prima di costruire, **dodici righe erano ferme su
+«ordinato»**, la più vecchia dal 9 ottobre, e per sapere dove fosse la
+merce bisognava chiamare il fornitore.
+
+Quattro colonne su `riordini_in_corso` (migrazione `20261204120000`) —
+`corriere`, `tracking_numero`, `tracking_url`, `arrivo_previsto` —
+**tutte facoltative**, ed è il patto: i **184** riordini già in archivio
+restano validi con le colonne vuote, e un ordine fatto per telefono
+senza corriere si segna come prima. Nessun dato toccato.
+
+**IN RITARDO VUOL DIRE DUE COSE INSIEME**: ancora `ordinato` **e** con
+l'arrivo previsto già passato. La prima non è pleonastica — un ordine
+*ricevuto* il 20 che era atteso il 15 è arrivato tardi, ma non è più un
+problema, e segnarlo in rosso vorrebbe dire un elenco che si riempie di
+allarmi per cose risolte, e allora non lo si guarda più. Senza
+`arrivo_previsto` **non si sa**: non è in ritardo e non è in orario. La
+regola sta in `src/magazzino/tracking-riordini.js`, letta dalla riga che
+si colora e dal filtro, e in `v_riordini_in_ritardo` per chi la chiederà
+al database: due idee di «in ritardo» direbbero due numeri sulla stessa
+merce.
+
+**IL LINK SI APRE SOLO SE È UN INDIRIZZO WEB.** Quel campo lo riempie
+una persona incollando quello che le ha mandato il fornitore, e un
+`javascript:` finito lì dentro diventerebbe **un tasto che esegue del
+codice dentro il gestionale**: passano `http` e `https`, il resto si
+mostra come testo e il pannello lo dice mentre si scrive. Il link porta
+`rel="noopener"`, o la pagina aperta può toccare quella che l'ha aperta.
+
+**Il vuoto si scrive come vuoto** (`null`, non `""`): una stringa vuota
+passerebbe ogni controllo di «c'è qualcosa» e mostrerebbe una pastiglia
+vuota accanto alla riga. È la stessa famiglia di `Number(null)` che fa
+zero (02/12/2026).
+
+**La ricezione e il carico del magazzino non sono stati toccati**, ed era
+la richiesta esplicita: una prova rilegge `confermaRicezione` e pretende
+che passi ancora da `muoviStock` con la sua origine e che **non nomini
+nessuna delle quattro colonne nuove**.
+
+**UNA TRAPPOLA PRESA DALLA PROVA MONTATA, e vale oltre questo caso:**
+dentro `PaginaAdvisor` esiste già un `const inRitardo` — l'elenco dei
+prodotti da ordinare in ritardo, **un array** — e copriva il mio import
+per tutta la pagina: `inRitardo is not a function`. Leggendo il codice
+non si vedeva; si è visto **montando la pagina**. In un file da
+novantaseimila righe un nome si riusa, e l'import adesso si chiama
+`riordinoInRitardo`.
+
+Prove in `prove/tracking-riordini.test.jsx` (15): le regole e i loro
+bordi (il ricevuto che non si segna, la data storta, il `javascript:`),
+la migrazione riletta — quattro colonne **senza** `not null` — e la
+pagina **montata e premuta**: il link col suo `target` e il suo
+`noopener`, il rosso solo su chi è in ritardo, il filtro che toglie gli
+altri e si disfa, e il pannello che scrive **solo** le quattro chiavi su
+**quel** riordino. **Provate rosse.**
+
 ### Una voce della cassa si apre sulle sue righe (04/12/2026)
 
 Il titolare, dal telefono: «ho aperto adesso la cassa contanti e sulla

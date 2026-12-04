@@ -66,6 +66,16 @@ const PaginaListinoAcquisti = pezzo(() => import("./prezzi/PaginaListinoAcquisti
 // un posto solo, e di qui si leggono per i codici con cui le master comprano
 import { leggiListino, CHIAVE_QUOTA_MASTER, QUOTA_MASTER_DEFAULT, quotaMasterDi, prezzoMasterDi, bloccoDi } from "./prezzi/dati.js";
 import { muoviStock, muoviStockInBlocco, allineaShop, pubblicatoSuShop } from "./magazzino/stock.js";
+// `inRitardo` qui si chiama `riordinoInRitardo`, e NON e' pignoleria:
+// dentro PaginaAdvisor esiste gia' un `const inRitardo` che e' l'elenco
+// dei prodotti da ordinare in ritardo — un array, non una funzione — e
+// copriva questo import per tutta la pagina. Il guasto non si vede
+// leggendo: si vede montando la pagina, ed e' cosi' che e' saltato
+// fuori. In un file da novantaseimila righe un nome si riusa.
+import {
+  inRitardo as riordinoInRitardo, giorniDiRitardo as giorniDiRitardoRiordino,
+  linkTracking, etichettaSpedizione, campiDaSalvare, haTracking,
+} from "./magazzino/tracking-riordini.js";
 import { apriAllegato, scaricaBytes } from "./file/allegati.js";
 import { usePuntiMaster, useCarrelliPuntiMaster } from "./punti/RiquadriPuntiMaster.jsx";
 // ATTENZIONE: in questo file esiste gia' una stagioneCorrente() che
@@ -68656,6 +68666,11 @@ function PaginaAdvisor({ prodottiShop, categorieProdotti, prodottiCategorie, pro
   });
   const fattoreSchedaOrdine = larghezzaColonnaOrdini > 0 ? Math.min(1, larghezzaColonnaOrdini / LARGHEZZA_SCHEDA_ORDINE) : 1;
   const [ricezioneAperta, setRicezioneAperta] = useState(null); // { riordino, prodotto }
+  // la spedizione del fornitore (04/12/2026): il pannello aperto e il
+  // filtro «in ritardo»
+  const [spedizioneAperta, setSpedizioneAperta] = useState(null); // { riordino, prodotto }
+  const [formSpedizione, setFormSpedizione] = useState({ corriere: "", tracking_numero: "", tracking_url: "", arrivo_previsto: "" });
+  const [soloInRitardo, setSoloInRitardo] = useState(false);
   const [quantitaRicevuta, setQuantitaRicevuta] = useState("");
 
   // La quantita' suggerita e' un consiglio, non un ordine: dal fornitore
@@ -68685,6 +68700,25 @@ function PaginaAdvisor({ prodottiShop, categorieProdotti, prodottiCategorie, pro
     if (error) { window.alert("Non sono riuscito a segnarlo come ordinato: " + error.message); return; }
     setOrdineDaSegnare(null);
     setQuantitaOrdinata("");
+    await ricarica(["riordini_in_corso"]);
+  }
+
+  // LA SPEDIZIONE DEL FORNITORE si scrive qui e non tocca niente altro:
+  // la ricezione e il carico del magazzino restano quelli di prima.
+  async function salvaSpedizione() {
+    const riordino = spedizioneAperta?.riordino;
+    if (!riordino) return;
+    setSalvandoRiordino(spedizioneAperta.prodotto?.id || riordino.id);
+    const campi = campiDaSalvare(formSpedizione);
+    // si contano le righe cambiate: un update senza select dice «va
+    // bene» anche a zero righe, e qui vorrebbe dire un numero di
+    // spedizione che si crede salvato e non c'è
+    const { data, error } = await supabase.from("riordini_in_corso")
+      .update(campi).eq("id", riordino.id).select("id");
+    setSalvandoRiordino(null);
+    if (error) { window.alert("Non sono riuscito a salvare la spedizione: " + error.message); return; }
+    if (!data || data.length === 0) { window.alert("Il database non ha cambiato nessuna riga: ricarica la pagina e riprova."); return; }
+    setSpedizioneAperta(null);
     await ricarica(["riordini_in_corso"]);
   }
 
@@ -68980,12 +69014,23 @@ function PaginaAdvisor({ prodottiShop, categorieProdotti, prodottiCategorie, pro
       .filter((x) => x.prodotto)
       .sort((a, b) => String(a.riordino.data_ordine).localeCompare(String(b.riordino.data_ordine)));
   }, [riordiniInCorso, prodottiShop]);
+  // QUANTI SONO IN RITARDO, e il filtro per vedere solo quelli: la
+  // regola la dice `inRitardo` in un posto solo, letta anche dalla riga
+  // che si colora
+  const quantiInRitardo = useMemo(
+    () => inAttesaDiRicezione.filter((x) => riordinoInRitardo(x.riordino, oggi)).length,
+    [inAttesaDiRicezione, oggi],
+  );
+  const inAttesaFiltrati = useMemo(
+    () => (soloInRitardo ? inAttesaDiRicezione.filter((x) => riordinoInRitardo(x.riordino, oggi)) : inAttesaDiRicezione),
+    [inAttesaDiRicezione, soloInRitardo, oggi],
+  );
   // ...e raccolti per fornitore: la merce arriva a pacchi, un pacco e' di
   // un fornitore solo. I gruppi restano in ordine di attesa: in cima
   // quello che aspetta da piu' tempo
   const inAttesaPerFornitore = useMemo(() => {
     const gruppi = new Map();
-    inAttesaDiRicezione.forEach((x) => {
+    inAttesaFiltrati.forEach((x) => {
       const idFornitore = x.riordino.fornitore_id || x.prodotto.fornitore_id || "__senza__";
       if (!gruppi.has(idFornitore)) {
         gruppi.set(idFornitore, {
@@ -68998,7 +69043,7 @@ function PaginaAdvisor({ prodottiShop, categorieProdotti, prodottiCategorie, pro
       gruppi.get(idFornitore).righe.push(x);
     });
     return [...gruppi.values()];
-  }, [inAttesaDiRicezione, fornitorePerId]);
+  }, [inAttesaFiltrati, fornitorePerId]);
   const dueColonneOrdini = !isMobile && inAttesaDiRicezione.length > 0 && !fornitoreOrdineId;
   // corsi futuri: prima gli scoperti, poi i coperti, ognuno in ordine di
   // data. L'elenco arriva gia' cronologico, quindi basta un ordinamento
@@ -69630,6 +69675,31 @@ function PaginaAdvisor({ prodottiShop, categorieProdotti, prodottiCategorie, pro
             titolo={`In attesa di ricezione (${inAttesaDiRicezione.length})`}
             sotto="Ordini già partiti. Quando la merce arriva premi Ricevuto e scrivi quanti pezzi sono davvero arrivati: il sistema li carica in magazzino."
           />
+          {/* IL FILTRO «IN RITARDO» (04/12/2026): un ordine ancora
+              ordinato con l'arrivo previsto già passato. Compare solo se
+              ce n'è almeno uno — una pastiglia che dice sempre zero si
+              impara a saltare — e quando è acceso lo dice, perché una
+              lista accorciata senza una riga che lo spieghi si legge
+              come una lista che ha perso delle righe. */}
+          {quantiInRitardo > 0 && (
+            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", margin: "4px 0 2px" }}>
+              <button
+                type="button"
+                data-filtro-ritardo={soloInRitardo ? "acceso" : "spento"}
+                onClick={() => setSoloInRitardo((v) => !v)}
+                style={{ ...fontBody, fontSize: 12, fontWeight: 700, color: soloInRitardo ? "#fff" : "#C0392B",
+                  background: soloInRitardo ? "#C0392B" : "#FDF3F1", border: "1px solid #F0C9C2",
+                  borderRadius: 20, padding: "5px 13px", cursor: "pointer", whiteSpace: "nowrap" }}
+              >
+                {soloInRitardo ? "✕ " : ""}In ritardo ({quantiInRitardo})
+              </button>
+              {soloInRitardo && (
+                <span style={{ ...fontBody, fontSize: 11.5, color: MUTED }}>
+                  Vedi solo quelli che dovevano già essere arrivati: premi di nuovo per rivederli tutti.
+                </span>
+              )}
+            </div>
+          )}
           {inAttesaPerFornitore.map((gruppo) => (
           <div key={gruppo.chiave}>
             {/* la stessa fascia crema di "Da ordinare adesso": i due
@@ -69659,6 +69729,10 @@ function PaginaAdvisor({ prodottiShop, categorieProdotti, prodottiCategorie, pro
             </div>
           {!attesaChiusa[gruppo.chiave] && gruppo.righe.map(({ riordino, prodotto }) => {
             const giorniDaOrdine = giorniTra(String(riordino.data_ordine), oggi);
+            const tardi = riordinoInRitardo(riordino, oggi);
+            const giorniTardi = giorniDiRitardoRiordino(riordino, oggi);
+            const link = linkTracking(riordino);
+            const spedizione = etichettaSpedizione(riordino);
             const [annoO, meseO, giornoO] = String(riordino.data_ordine || "").split("-");
             const inMagazzino = prodotto.quantita || 0;
             const sogliaP = prodotto.soglia_riordino ?? null;
@@ -69671,10 +69745,15 @@ function PaginaAdvisor({ prodottiShop, categorieProdotti, prodottiCategorie, pro
               // due cose sole — sotto la data c'e' da quanto si aspetta
               // invece dei giorni che mancano, e al posto del corso scoperto
               // c'e' quanto se ne ha in magazzino adesso
-              <div key={riordino.id} style={{
+              // IN RITARDO SI VEDE DA LONTANO: fondo e bordo rossi su un
+              // ordine ancora aperto che doveva già essere arrivato. Un
+              // ordine RICEVUTO in ritardo non si colora — è arrivato, e
+              // riempire l'elenco di allarmi per cose risolte vuol dire
+              // non guardarlo più.
+              <div key={riordino.id} data-riordino={riordino.id} data-in-ritardo={tardi ? "si" : undefined} style={{
                 display: "flex", alignItems: "flex-start", columnGap: isMobile ? 9 : 18,
-                flexWrap: "nowrap", padding: isMobile ? "10px 10px" : "13px 18px", marginBottom: 10,
-                background: "#F1F1F0", border: "1px solid #E2E2DF", borderRadius: 22,
+                flexWrap: "wrap", padding: isMobile ? "10px 10px" : "13px 18px", marginBottom: 10,
+                background: tardi ? "#FDF3F1" : "#F1F1F0", border: `1px solid ${tardi ? "#E8B4AC" : "#E2E2DF"}`, borderRadius: 22,
                 boxShadow: "0 2px 10px -4px rgba(14,27,51,0.10)",
               }}>
 
@@ -69749,6 +69828,49 @@ function PaginaAdvisor({ prodottiShop, categorieProdotti, prodottiCategorie, pro
                     non l'ho ordinato
                   </button>
                 </div>
+
+                {/* LA SPEDIZIONE DEL FORNITORE, a tutta larghezza sotto
+                    la scheda: corriere, numero e quando è attesa. Il
+                    numero è un link solo se l'indirizzo è un indirizzo
+                    web vero (vedi `linkTracking`). Senza niente scritto
+                    resta il solo tasto per scriverlo: una riga vuota con
+                    le etichette è rumore su un elenco di dieci ordini. */}
+                <div data-spedizione={riordino.id} style={{ flexBasis: "100%", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 8, paddingTop: 8, borderTop: `1px solid ${tardi ? "#F0C9C2" : "#E2E2DF"}` }}>
+                  {spedizione && (
+                    <span style={{ ...fontBody, fontSize: 11.5, color: NAVY, display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                      <IconaCamionConsegna size={13} color={MUTED} />
+                      {riordino.corriere && <b style={{ whiteSpace: "nowrap" }}>{riordino.corriere}</b>}
+                      {riordino.tracking_numero && (link
+                        ? <a href={link} target="_blank" rel="noopener noreferrer" data-tracking-link
+                            style={{ color: NAVY, fontWeight: 700, overflowWrap: "anywhere" }}>{riordino.tracking_numero}</a>
+                        : <span style={{ overflowWrap: "anywhere" }}>{riordino.tracking_numero}</span>)}
+                    </span>
+                  )}
+                  {riordino.arrivo_previsto && (
+                    <span data-arrivo-previsto style={{ ...fontBody, fontSize: 11.5, fontWeight: 700, whiteSpace: "nowrap",
+                      color: tardi ? "#C0392B" : "#8A8A84" }}>
+                      {tardi
+                        ? `doveva arrivare il ${fmtData(riordino.arrivo_previsto)} — ${giorniTardi} giorn${giorniTardi === 1 ? "o" : "i"} di ritardo`
+                        : `arrivo previsto ${fmtData(riordino.arrivo_previsto)}`}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    data-apri-spedizione={riordino.id}
+                    onClick={() => {
+                      setSpedizioneAperta({ riordino, prodotto });
+                      setFormSpedizione({
+                        corriere: riordino.corriere || "",
+                        tracking_numero: riordino.tracking_numero || "",
+                        tracking_url: riordino.tracking_url || "",
+                        arrivo_previsto: String(riordino.arrivo_previsto || "").slice(0, 10),
+                      });
+                    }}
+                    style={{ ...fontBody, fontSize: 11, fontWeight: 700, color: NAVY, background: "#fff", border: `1px solid ${CREAM_BORDER}`, borderRadius: 20, padding: "4px 12px", cursor: "pointer", marginLeft: "auto", whiteSpace: "nowrap" }}
+                  >
+                    {haTracking(riordino) ? "Spedizione ›" : "+ Spedizione"}
+                  </button>
+                </div>
               </div>
             );
           })}
@@ -69789,6 +69911,56 @@ function PaginaAdvisor({ prodottiShop, categorieProdotti, prodottiCategorie, pro
               {salvandoRiordino === ordineDaSegnare.riga.prodotto.id ? "Segno…" : "Segna come ordinato"}
             </Button>
             <Button variant="ghost" onClick={() => { setOrdineDaSegnare(null); setQuantitaOrdinata(""); }}>Annulla</Button>
+          </div>
+        </Modal>
+      )}
+
+      {/* LA SPEDIZIONE DEL FORNITORE: quattro campi, tutti facoltativi.
+          Non tocca ne' la ricezione ne' il carico del magazzino — quelli
+          restano il gesto «Ricevuto», qui accanto. */}
+      {spedizioneAperta && (
+        <Modal
+          title={`Spedizione — ${spedizioneAperta.prodotto?.nome || ""}`}
+          onClose={() => setSpedizioneAperta(null)}
+          maxWidth={460}
+        >
+          <div style={{ ...fontBody, fontSize: 12.5, color: MUTED, lineHeight: 1.5, marginBottom: 12 }}>
+            Ordinato il {fmtData(spedizioneAperta.riordino.data_ordine)}: {spedizioneAperta.riordino.quantita || 0} pezzi.
+            {" "}Sono tutti campi facoltativi: scrivi quello che il fornitore ti ha dato.
+          </div>
+          <div style={{ display: "grid", gap: 10 }}>
+            <Field label="Corriere">
+              <input style={inputStyle} data-campo-corriere value={formSpedizione.corriere}
+                onChange={(e) => setFormSpedizione((f) => ({ ...f, corriere: e.target.value }))}
+                placeholder="DHL, BRT, GLS…" />
+            </Field>
+            <Field label="Numero di spedizione">
+              <input style={inputStyle} data-campo-tracking value={formSpedizione.tracking_numero}
+                onChange={(e) => setFormSpedizione((f) => ({ ...f, tracking_numero: e.target.value }))} />
+            </Field>
+            <Field label="Indirizzo dove si segue">
+              <input style={inputStyle} data-campo-tracking-url value={formSpedizione.tracking_url}
+                onChange={(e) => setFormSpedizione((f) => ({ ...f, tracking_url: e.target.value }))}
+                placeholder="https://…" />
+            </Field>
+            <Field label="Arrivo previsto">
+              <input type="date" style={inputStyle} data-campo-arrivo value={formSpedizione.arrivo_previsto}
+                onChange={(e) => setFormSpedizione((f) => ({ ...f, arrivo_previsto: e.target.value }))} />
+            </Field>
+            {formSpedizione.tracking_url.trim() && !linkTracking({ tracking_url: formSpedizione.tracking_url }) && (
+              <div data-url-non-valido style={{ ...fontBody, fontSize: 11.5, color: "#C0392B" }}>
+                Questo non è un indirizzo web: il numero resterà scritto, ma non si potrà premere. Deve cominciare per <b>https://</b>.
+              </div>
+            )}
+            <div style={{ ...fontBody, fontSize: 11.5, color: MUTED }}>
+              L’arrivo previsto serve a una cosa sola: un ordine ancora aperto con quella data passata si segna <b style={{ color: "#C0392B" }}>in ritardo</b>, e si può filtrare.
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 14 }}>
+            <Button variant="ghost" onClick={() => setSpedizioneAperta(null)}>Annulla</Button>
+            <Button onClick={salvaSpedizione} disabled={salvandoRiordino != null}>
+              {salvandoRiordino != null ? "Salvo…" : "Salva spedizione"}
+            </Button>
           </div>
         </Modal>
       )}
