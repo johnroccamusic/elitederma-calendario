@@ -2526,6 +2526,93 @@ cassetto, e chi preleva deve saperlo. Ogni flusso ha la sua data: le buste
 quella del rientro, le vendite quella dell'ordine, le spese quella del
 pagamento. Prove in `prove/cassa-contanti-per-mese.test.jsx`.
 
+### Il viaggio è di una persona, e lo stato del corso si calcola (04/12/2026)
+
+Il titolare: «lo stato del viaggio di un corso è salvato in più punti che
+non coincidono, e chi legge i dati dal database vede informazioni
+sbagliate», con quattro classi che a schermo risultano complete e in
+tabella hanno `viaggio_prenotato = false`.
+
+**MISURATO PRIMA DI TOCCARE NIENTE, E LA MISURA RIBALTA IL SOSPETTO.**
+
+| | |
+|---|---|
+| `corsi_date` | 140 righe |
+| ↳ `viaggio_stato` valorizzato | **140** ← la colonna viva |
+| ↳ `viaggio_prenotato = true` | **7**, e **sei** dicono `viaggio_stato = 'non_occorre'` |
+| ↳ `viaggio_file` con dentro qualcosa | 30 |
+| ↳ `viaggio_assistente_prenotato` / `_file` | **0 / 0**, vuote da sempre |
+| `corsi_date_docenti` | 26 righe, `viaggio_stato` su tutte e 26, `viaggio_prenotato` su **zero** |
+
+La schermata scrive `viaggio_stato` e `viaggio_file` — sulla riga del
+master in `corsi_date`, su quella degli altri in `corsi_date_docenti` —
+e **non scrive `viaggio_prenotato`**: in tutto il codice non c'è un
+punto che lo tocchi. Quel booleano è congelato a un'interfaccia che non
+esiste più, e si contraddice da solo.
+
+**QUINDI NON C'ERA NIENTE DA SPOSTARE**, ed è il risultato di una misura
+e non una comodità: nelle colonne deprecate non ci sono file (zero), non
+ci sono note (zero), e l'hotel non le ha mai usate — sta in
+`alloggio_id` e `costo_hotel`, che non si toccano.
+
+**LA FONTE È IL PARTECIPANTE.** Il master non ha una riga in
+`corsi_date_docenti`: la sua riga **è la classe**, ed è esattamente il
+motivo per cui lo stato del corso non poteva che divergere. La vista
+`v_viaggio_partecipanti` li mette in fila, e `v_viaggio_corsi` calcola
+lo stato: **non_occorre** se a nessuno serve, **completo** se a qualcuno
+serve e tutti quelli a cui serve l'hanno prenotato, **da_prenotare** se
+ne manca uno. I due non si fondono in un verde solo: un corso dove
+nessuno viaggia e uno dove i biglietti sono stati comprati sono due
+fatti diversi, e chi compra i biglietti deve distinguerli. Al
+04/12/2026: **60 da prenotare, 43 non occorre, 37 completo**.
+
+**E L'ASSISTENTE VEDEVA I BIGLIETTI DELLA MASTER.** Trovato strada
+facendo, ed è la parte che toccava delle persone: `CardDataMaster`
+leggeva `corsoData.viaggio_file` e `corsoData.viaggio_stato`, cioè
+**sempre** il viaggio del master titolare. Quindi un'assistente, e dal
+24/11/2026 anche una **seconda master**, aprivano la propria scheda e
+trovavano i documenti di qualcun altro — con sicurezza, e senza modo di
+accorgersene. Adesso la scheda riceve il viaggio **di chi guarda**
+(`viaggioDiChiGuarda`), e chi non ha una riga sua — il titolare — ricade
+sulla riga della classe, che è la sua.
+
+**La schermata di Stefano non è cambiata di un pixel**, ed era la
+richiesta: le due celle restano dov'erano e scrivono dove scrivevano.
+Una prova lo pretende.
+
+**Le colonne doppie restano, deprecate.** Non si cancellano — sette
+righe sono la traccia di com'era — ma ognuna porta scritto nel database
+che è deprecata e cosa guardare al suo posto: in questo progetto una
+colonna che sembra viva e non lo è ha già fatto danni. E
+`biglietti_vista`, la funzione della rotta `?biglietti=` tolta il
+31/10/2026, è stata **eliminata**: zero chiamanti, eseguibile solo da
+`service_role`, ed era l'ultimo punto del database che nominava
+`viaggio_assistente_file` — un lettore dimenticato è il modo in cui una
+colonna deprecata torna viva. Si ricrea dalla migrazione
+`20260917010000`.
+
+**Due controlli nel test notturno** (`20261204170000`): le colonne mai
+scritte devono restare a **zero** (rotto se no — nessuno deve mai
+scriverle), e `viaggio_prenotato` non deve **crescere** oltre i sette
+congelati (guarda se sì). «Non si scrivono più» è una promessa, non un
+fatto che il database faccia rispettare: la prova del banco rilegge
+`src/App.jsx`, ma un domani a scriverle potrebbe essere una edge
+function o una query a mano, e lì solo il numero le vede.
+
+**LA VERIFICA, sui corsi dei prossimi 60 giorni:** 24 corsi, lo stato
+calcolato coincide con i pallini della schermata su **24 su 24, zero
+divergenze** — confrontando la vista con la stessa regola riscritta con
+un'espressione **diversa**, così una svista dentro la vista si sarebbe
+vista. Il vecchio booleano, su quei 24, sbagliava **5 volte**.
+
+Prove in `prove/viaggio-dai-partecipanti.test.jsx` (18): le regole e i
+loro bordi, il ripiego sul valore mancante uguale a quello della
+schermata, i tre casi del calcolo, l'assistente e la seconda master che
+vedono i **loro** biglietti, e le guardie — nessuno scrive le colonne
+deprecate, le due celle della schermata sono ancora quelle, e **la
+regola SQL e quella JS dicono la stessa cosa**, condizione per
+condizione.
+
 ### Il tracking delle spedizioni dei fornitori (04/12/2026)
 
 Chiesto dal titolare: «nella sezione riordini aggiungi il tracking delle
@@ -5830,7 +5917,7 @@ codice (CRM, modulo pubblico, POS e logistica, contabilità ed eventi).
   `BUCKET_RISERVATI`. **La pagina pubblica dei biglietti
   (`?biglietti=corso/sede/data`) e' stata TOLTA**: il link era indovinabile
   (nome del corso, della sede e data) e restituiva i percorsi dei biglietti;
-  le master li leggono dalla Dashboard (`biglietti_vista` revocata a tutti).
+  le master li leggono dalla Dashboard (`biglietti_vista` revocata a tutti, e **eliminata il 04/12/2026**).
   **Restano pubblici**, perche' senza dati personali: shop-immagini,
   locandine-corsi, loghi-*, diploma-*, intestazione-societa, sfondi-app,
   stampe-packaging, master-foto, venditori-foto, leve-assistenti-foto.

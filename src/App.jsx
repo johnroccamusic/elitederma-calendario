@@ -66,6 +66,7 @@ const PaginaListinoAcquisti = pezzo(() => import("./prezzi/PaginaListinoAcquisti
 // un posto solo, e di qui si leggono per i codici con cui le master comprano
 import { leggiListino, CHIAVE_QUOTA_MASTER, QUOTA_MASTER_DEFAULT, quotaMasterDi, prezzoMasterDi, bloccoDi } from "./prezzi/dati.js";
 import { muoviStock, muoviStockInBlocco, allineaShop, pubblicatoSuShop } from "./magazzino/stock.js";
+import { statoViaggioCorso, viaggioDiChiGuarda, partecipantiViaggio } from "./corsi/viaggio.js";
 // `inRitardo` qui si chiama `riordinoInRitardo`, e NON e' pignoleria:
 // dentro PaginaAdvisor esiste gia' un `const inRitardo` che e' l'elenco
 // dei prodotti da ordinare in ritardo — un array, non una funzione — e
@@ -14048,10 +14049,15 @@ function TitoloColonnaMaster({ Icona, testo, children }) {
   );
 }
 
-function CardDataMaster({ corsoData, corso, loc, hotelAssociato, iscrittiEdizione, onApriClasse, onApriModelle, onApriConsensi, onApriCambi, onApriInventario, inFinestraInventario = false, conScorte = false, codiceReferral, onApriContabilita, comeAssistente = false, deposito = null, slide = [] }) {
+function CardDataMaster({ corsoData, corso, loc, hotelAssociato, iscrittiEdizione, onApriClasse, onApriModelle, onApriConsensi, onApriCambi, onApriInventario, inFinestraInventario = false, conScorte = false, codiceReferral, onApriContabilita, comeAssistente = false, deposito = null, slide = [], viaggio = null }) {
   const isMobile = useIsMobile();
-  const biglietti = corsoData.viaggio_file || [];
-  const statoViaggio = VIAGGIO_STATI[corsoData.viaggio_stato || "no"];
+  // IL VIAGGIO DI CHI GUARDA, non quello del master titolare. Leggendo
+  // `corsoData.viaggio_file` un'assistente vedeva i biglietti della
+  // master, e una seconda master pure: documenti di qualcun altro,
+  // mostrati con sicurezza. Chi non ha una riga sua — il master
+  // titolare — ricade sulla riga della classe, che è la sua.
+  const biglietti = (viaggio ? viaggio.file : corsoData.viaggio_file) || [];
+  const statoViaggio = VIAGGIO_STATI[(viaggio ? viaggio.stato : corsoData.viaggio_stato) || "no"];
   // Il riquadro della data e' blu notte per tutti i corsi, non del colore
   // del corso. Nella dashboard della master i corsi sono i suoi, pochi e
   // gia' distinti dal nome scritto grande accanto: un colore diverso per
@@ -15589,6 +15595,7 @@ function PaginaDashboardAssistente({
             inFinestraInventario={puo("sch_inventario") && oggiStr >= cd.data_inizio && oggiStr <= addGiorni(cd.data_fine, 7)}
             codiceReferral={null}
             onApriContabilita={null}
+            viaggio={viaggioDiChiGuarda(cd, corsiDateDocenti, { assistenteId })}
             slide={slideDelCorso(corsiSlide, cd.corso_id)}
           />
         ))}
@@ -16402,6 +16409,7 @@ function PaginaDashboardMaster({ master, corsi, location, corsiDate, hotel, iscr
                 codiceReferral={(coupon || []).find((c) => c.corsi_date_id === cd.id)?.codice || null}
                 onApriContabilita={(riga) => { window.scrollTo(0, 0); setContabilitaClasse({ token: riga.token_master, nome: corsoById[riga.corso_id]?.nome || "" }); }}
                 deposito={depositoDellaClasse(cd)}
+                viaggio={viaggioDiChiGuarda(cd, corsiDateDocenti, { masterId: masterSelId })}
                 slide={slideDelCorso(corsiSlide, cd.corso_id)}
               />
             ))}
