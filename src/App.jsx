@@ -67,6 +67,10 @@ const PaginaListinoAcquisti = pezzo(() => import("./prezzi/PaginaListinoAcquisti
 import { leggiListino, CHIAVE_QUOTA_MASTER, QUOTA_MASTER_DEFAULT, quotaMasterDi, prezzoMasterDi, bloccoDi } from "./prezzi/dati.js";
 import { muoviStock, muoviStockInBlocco, allineaShop, pubblicatoSuShop } from "./magazzino/stock.js";
 import { statoViaggioCorso, viaggioDiChiGuarda, partecipantiViaggio } from "./corsi/viaggio.js";
+// le iniziali maiuscole stanno in un posto solo: la stessa regola la usa
+// la firma del diploma, e due copie un giorno scrivono due nomi diversi
+import { toTitleCase } from "./testo-maiuscole.js";
+import { modelloPerPercorso, firmaDelDiploma } from "./certificati/firma-diploma.js";
 // `inRitardo` qui si chiama `riordinoInRitardo`, e NON e' pignoleria:
 // dentro PaginaAdvisor esiste gia' un `const inRitardo` che e' l'elenco
 // dei prodotti da ordinare in ritardo — un array, non una funzione — e
@@ -6880,13 +6884,6 @@ function cittaDistinte(location) {
 }
 function cittaDiSede(location, locationId) {
   return ((location || []).find((l) => l.id === locationId)?.nome || "").trim();
-}
-function toTitleCase(testo) {
-  return (testo || "")
-    .toLowerCase()
-    .split(/(\s+)/)
-    .map((parola) => (parola ? parola.charAt(0).toUpperCase() + parola.slice(1) : parola))
-    .join("");
 }
 // testo da stampare sul segnaposto di ciascun iscritto della classe:
 // solo il nome (già maiuscolo, così com'è salvato). Se nella stessa
@@ -34101,7 +34098,7 @@ function motivoSenzaDiploma(iscritto, kitDefinizioni) {
     return null;
 }
 
-async function generaPdfDiplomi({ listaIscritti = [], corso, corsoData, loc, master, fontDiplomi, kitDefinizioni }) {
+async function generaPdfDiplomi({ listaIscritti = [], corso, corsoData, loc, master, fontDiplomi, kitDefinizioni, diplomiModelli = [] }) {
     if (listaIscritti.length === 0) return { esito: "nessun-iscritto" };
     if (!listaIscritti.some((i) => percorsoDiplomaDi(i, kitDefinizioni))) {
       // si dice il motivo di ciascuna invece di una frase sola che vale
@@ -34120,13 +34117,18 @@ async function generaPdfDiplomi({ listaIscritti = [], corso, corsoData, loc, mas
       const config = { ...CONFIG_DIPLOMI_DEFAULT, ...(fontDiplomi || {}) };
       const masterCorso = corsoData.master_id ? (master || []).find((m) => m.id === corsoData.master_id) : null;
       const testoData = `${toTitleCase(loc?.nome || "")}, ${fmtData(corsoData.data_fine)}`;
-      // tolto lo spazio tra nome e cognome: con un font firma corsivo il
-      // testo deve scorrere come una firma vera, non con un vuoto in mezzo.
-      // Se la master ha "diploma già firmato" attivo, firmerà a mano: il
-      // campo firma resta vuoto, senza applicare nulla in automatico
-      const testoFirma = masterCorso && !masterCorso.diploma_gia_firmato
-        ? toTitleCase(masterCorso.nome).replace(/\s+/g, "")
-        : "";
+      // LA FIRMA SI DECIDE PER ALLIEVA, NON PER CLASSE (04/12/2026). Il
+      // modello di diploma lo decide il PACCHETTO di ciascuna
+      // (`percorsoDiplomaDi`), e due allieve della stessa classe possono
+      // averne due diversi: uno con la firma già stampata dentro e uno
+      // senza. Prima questo era un testo solo, calcolato qui, e la
+      // ragione per non firmare veniva da `master.diploma_gia_firmato` —
+      // cioè da una proprietà della PERSONA, che se la portava addosso
+      // su ogni corso che prendeva. Da lì il guasto: Chiara, che aveva
+      // il flag per il modello già firmato di Evolution Strokes, dal
+      // giorno che ha preso COLORI E CORREZIONI ha visto uscire anche
+      // quei diplomi senza firma. La regola sta in firma-diploma.js.
+      const avvisiFirma = [];
 
       const scaricaBytes = scaricaBytesStorage;
 
@@ -34211,6 +34213,16 @@ async function generaPdfDiplomi({ listaIscritti = [], corso, corsoData, loc, mas
           posX: config.data_pos_x, posY: config.data_pos_y, fontSize: config.data_font_size,
           colore: config.data_colore, allineamento: config.data_allineamento, font: fontData,
         });
+        const firma = firmaDelDiploma({
+          master: masterCorso,
+          modello: modelloPerPercorso(diplomiModelli, percorsoDiplomaDi(iscritto, kitDefinizioni)),
+        });
+        const testoFirma = firma.testo;
+        // un modello che porta la firma di un'ALTRA master: non si
+        // scrive la seconda sopra la prima, ma chi stampa deve saperlo —
+        // è il caso di AREOLART, dove il modello è firmato Chiara e il
+        // corso lo tiene Valentina
+        if (firma.avviso && !avvisiFirma.includes(firma.avviso)) avvisiFirma.push(firma.avviso);
         if (testoFirma) {
           // La firma sta fra i suoi due segni: si scrive al centro fra
           // loro, e se non ci sta il carattere scende finche' non entra.
@@ -34249,11 +34261,12 @@ async function generaPdfDiplomi({ listaIscritti = [], corso, corsoData, loc, mas
         }
       }
 
-      if (outputPdf.getPageCount() === 0) return { esito: "niente-generato", motivi: senzaModello };
+      if (outputPdf.getPageCount() === 0) return { esito: "niente-generato", motivi: senzaModello, avvisiFirma };
       return {
         esito: "ok",
         bytes: await outputPdf.save(),
         senzaModello,
+        avvisiFirma,
         nomeFile: `diplomi-${slugify(corso.nome)}-${corsoData.data_fine}.pdf`,
       };
     }
@@ -34385,7 +34398,7 @@ export function siVerificaSulTotale(modoPattuito, corso) {
   return modoPattuito === "totale" || !!corso?.saldo_su_totale_pagato;
 }
 
-export function SchedaData({ ruoloUtente, venditoreLoggato = null, chiOpera = "", puoAssegnareModelle = true, modelleSolaLettura = false, codiceAmministratoreAttuale, corsoData, corsi, location, corsiDate, iscritti, master, utentiApp, masterCorsi, corsiDateDocenti, quoteVenditoriSplit, locationPrezzi = [], assistente, assistenteCorsi, leva, hotel, layoutIscrizioni, fontDiplomi, segnaposti, costiCategorie, costiSottocategorie, spese, impegni = [], corsiGiorni, tipiModella, corsiTipiModella, venditori, kitDefinizioni, corsiKitProdotti = [], logisticaKitEdizioni = [], prodottiShop, venditeShop, accontiDaVerificare, ricarica, onBack, sottoVistaIniziale, onCambiaSottoVista, onApriNuovaSpesaPerClasse, onApriModificaSpesaPerClasse, origineGestioneModelle, onTornaGestioneModelle }) {
+export function SchedaData({ ruoloUtente, venditoreLoggato = null, chiOpera = "", puoAssegnareModelle = true, modelleSolaLettura = false, codiceAmministratoreAttuale, corsoData, corsi, location, corsiDate, iscritti, master, utentiApp, masterCorsi, corsiDateDocenti, quoteVenditoriSplit, locationPrezzi = [], assistente, assistenteCorsi, leva, hotel, layoutIscrizioni, fontDiplomi, segnaposti, costiCategorie, costiSottocategorie, spese, impegni = [], corsiGiorni, tipiModella, corsiTipiModella, venditori, kitDefinizioni, corsiKitProdotti = [], logisticaKitEdizioni = [], diplomiModelli = [], prodottiShop, venditeShop, accontiDaVerificare, ricarica, onBack, sottoVistaIniziale, onCambiaSottoVista, onApriNuovaSpesaPerClasse, onApriModificaSpesaPerClasse, origineGestioneModelle, onTornaGestioneModelle }) {
   const maniglieAttive = useManiglieAttive();
   // vista/modificandoId/mostraGestione partono dal valore iniziale ricevuto
   // dal genitore (App) invece che sempre dai default: quando i pulsanti
@@ -35130,7 +35143,7 @@ export function SchedaData({ ruoloUtente, venditoreLoggato = null, chiOpera = ""
   async function stampaDiplomi() {
     setGenerandoDiplomi(true);
     try {
-      const r = await generaPdfDiplomi({ listaIscritti, corso, corsoData, loc, master, fontDiplomi, kitDefinizioni });
+      const r = await generaPdfDiplomi({ listaIscritti, corso, corsoData, loc, master, fontDiplomi, kitDefinizioni, diplomiModelli });
       if (r.esito === "nessun-iscritto") { window.alert("Non ci sono iscritti in questa classe."); return; }
       if (r.esito === "nessun-modello") {
         window.alert(
@@ -35144,6 +35157,7 @@ export function SchedaData({ ruoloUtente, venditoreLoggato = null, chiOpera = ""
         window.alert("Nessun diploma generato. Per ognuna, il motivo:\n\n· " + r.motivi.join("\n· "));
         return;
       }
+      if ((r.avvisiFirma || []).length > 0) window.alert("ATTENZIONE, la firma:\n\n· " + r.avvisiFirma.join("\n\n· "));
       if (r.senzaModello.length > 0) {
         window.alert(
           "Diplomi generati, tranne per queste:\n\n· " + r.senzaModello.join("\n· ")
@@ -87956,7 +87970,7 @@ function RigaDivisorePacchetto({ kit, ricarica, onDragStart, onDragOver, onDrop,
     </div>
   );
 }
-function SchedaPacchetto({ kit, righe, prodottiShop, ricarica, onDragStart, onDragOver, onDrop, onDragEnd, trascinando, evidenziatoBersaglio, kitApertoId, onImpostaAperto, kitCopiato, onCopia, onDuplicato, pacchettiImportabili = [], repartoDi = null, immaginePerProdotto = {} }) {
+function SchedaPacchetto({ kit, righe, prodottiShop, ricarica, onDragStart, onDragOver, onDrop, onDragEnd, trascinando, evidenziatoBersaglio, kitApertoId, onImpostaAperto, kitCopiato, onCopia, onDuplicato, pacchettiImportabili = [], repartoDi = null, immaginePerProdotto = {}, diplomiModelli = [], master = [], chiOpera = "", tuttiIPacchetti = [] }) {
   const [nome, setNome] = useState(kit.nome);
   const [ricercaKit, setRicercaKit] = useState("");
   const [mostraRicercaKit, setMostraRicercaKit] = useState(false);
@@ -87974,6 +87988,7 @@ function SchedaPacchetto({ kit, righe, prodottiShop, ricarica, onDragStart, onDr
   // dire tenere in giro copie dello stesso file che un giorno si
   // scostano — quella corretta e quella che qualcuno ha stampato
   const [mostraImportaDiploma, setMostraImportaDiploma] = useState(false);
+  const [salvandoFirma, setSalvandoFirma] = useState(false);
   const [ricercaDiploma, setRicercaDiploma] = useState("");
   // contenuto ripiegato di default: con molti prodotti nel kit la pagina
   // diventava una lista lunghissima da scorrere per ogni pacchetto — solo
@@ -88217,6 +88232,41 @@ function SchedaPacchetto({ kit, righe, prodottiShop, ricarica, onDragStart, onDr
     if (!(data || []).length) { window.alert(NESSUNA_RIGA_DIPLOMA(kit.nome)); return; }
     ricarica(["kit_definizioni"]);
   }
+  // LA FIRMA GIA' STAMPATA E' DEL FILE (04/12/2026). Il titolare aveva
+  // caricato il diploma di Evolution Strokes con la firma di Chiara
+  // sopra, e per non scriverne una seconda avevamo spento la firma
+  // automatica SULLA MASTER: quando Chiara ha preso anche COLORI E
+  // CORREZIONI, quel diploma e' uscito senza firma. Quindi la spunta
+  // sta qui, sul modello, e vale per TUTTI i pacchetti che usano quel
+  // file — il modello del PMU base sta addosso a undici, e marcarne
+  // dieci su undici vorrebbe dire un pacchetto che stampa due firme.
+  const modelloDiploma = kit.diploma_path
+    ? (diplomiModelli || []).find((m) => m.percorso === kit.diploma_path) || null
+    : null;
+  const quantiUsanoIlFile = kit.diploma_path
+    ? (tuttiIPacchetti || []).filter((k) => k.diploma_path === kit.diploma_path).length
+    : 0;
+  async function segnaFirmaInclusa(inclusa, nomeFirma) {
+    if (!kit.diploma_path) return;
+    setSalvandoFirma(true);
+    const { data, error } = await supabase.from("diplomi_modelli")
+      .upsert({
+        percorso: kit.diploma_path,
+        firma_inclusa: inclusa,
+        firma_di: inclusa ? (nomeFirma || null) : null,
+        segnato_il: new Date().toISOString(),
+        segnato_da: chiOpera || null,
+      }, { onConflict: "percorso" })
+      .select("percorso");
+    setSalvandoFirma(false);
+    if (error) { window.alert("Errore: " + testoErrore(error)); return; }
+    // un upsert che non ha toccato nessuna riga dice «va bene» uguale:
+    // qui vorrebbe dire una firma che si crede segnata e un diploma che
+    // continua a uscire con due nomi sopra
+    if (!(data || []).length) { window.alert("Il database non ha scritto nessuna riga: ricarica la pagina e riprova."); return; }
+    ricarica(["diplomi_modelli"]);
+  }
+
   // I DIPLOMI GIA' CARICATI, uno per FILE e non uno per pacchetto: lo
   // stesso foglio sta addosso a tutti i pacchetti di un corso (glielo
   // scrive `associaDiploma` al primo caricamento), e venti righe
@@ -88384,6 +88434,52 @@ function SchedaPacchetto({ kit, righe, prodottiShop, ricarica, onDragStart, onDr
         )}
         {caricandoDiploma && <span style={{ ...fontBody, fontSize: 11.5, color: MUTED }}>Carico…</span>}
       </div>
+
+      {/* LA FIRMA GIA' STAMPATA NEL FILE. Non e' una proprieta' della
+          master — lo era, e il giorno che Chiara ha preso un secondo
+          corso i suoi diplomi sono usciti senza firma — ed e' per
+          questo che la spunta sta qui, accanto al modello. */}
+      {kit.diploma_path && (
+        <div data-firma-modello={kit.diploma_path} style={{ marginTop: 8, paddingLeft: 22 }}>
+          <label style={{ display: "flex", alignItems: "flex-start", gap: 8, cursor: salvandoFirma ? "wait" : "pointer" }}>
+            <input
+              type="checkbox" data-firma-inclusa disabled={salvandoFirma}
+              checked={!!modelloDiploma?.firma_inclusa}
+              onChange={(e) => {
+                const inclusa = e.target.checked;
+                if (!inclusa) { segnaFirmaInclusa(false, null); return; }
+                // SI CHIEDE DI CHI, e non e' una curiosita': e' quello
+                // che permette di dire «questo modello porta la firma di
+                // un'altra persona» il giorno che il corso passa a
+                // qualcun altro — il caso di AREOLART, firmato Chiara e
+                // tenuto da Valentina, che nessuno aveva visto
+                const nomi = (master || []).map((m) => m.nome).filter(Boolean);
+                const chi = window.prompt(
+                  "Di chi è la firma stampata su questo modello?\n\n"
+                  + "Serve a segnalare, il giorno che il corso lo tiene un'altra master, che il diploma esce col nome di qualcun altro.\n\n"
+                  + (nomi.length ? "Master in archivio: " + nomi.join(", ") : ""),
+                  modelloDiploma?.firma_di || "",
+                );
+                if (chi === null) return;
+                segnaFirmaInclusa(true, chi.trim().toUpperCase() || null);
+              }}
+              style={{ width: 15, height: 15, marginTop: 1, flexShrink: 0 }}
+            />
+            <span style={{ ...fontBody, fontSize: 12, color: modelloDiploma?.firma_inclusa ? NAVY : MUTED, lineHeight: 1.45 }}>
+              Questo modello ha <b>già la firma stampata dentro</b>: non applicare quella automatica
+              {modelloDiploma?.firma_inclusa && modelloDiploma?.firma_di && (
+                <> — è di <b>{modelloDiploma.firma_di}</b></>
+              )}
+              {quantiUsanoIlFile > 1 && (
+                <span style={{ color: MUTED }}>
+                  {" "}· vale per tutti i {quantiUsanoIlFile} pacchetti che usano questo file
+                </span>
+              )}
+            </span>
+          </label>
+          {salvandoFirma && <div style={{ ...fontBody, fontSize: 11.5, color: MUTED, paddingLeft: 23 }}>Salvo…</div>}
+        </div>
+      )}
 
       {mostraImportaDiploma && !kit.diploma_path && (
         <div style={{ marginTop: 10, marginBottom: 10 }}>
@@ -88792,7 +88888,7 @@ function CasellaOgniAllievi({ valore, onSalva }) {
 // pacchetti speciali senza corso) con i suoi pacchetti sotto e il tasto
 // per crearne uno nuovo — sempre visibile, senza bisogno di "creare" un
 // contenitore prima di poter vedere l'elenco dei corsi
-function SezioneCorsoPacchetti({ corso, pacchetti, corsiKitProdotti, corsi, prodottiShop, ricarica, setKitDefinizioni, kitApertoId, onImpostaAperto, kitCopiato, onCopia, pacchettiImportabili = [], repartoDi = null, immaginePerProdotto = {} }) {
+function SezioneCorsoPacchetti({ corso, pacchetti, corsiKitProdotti, corsi, prodottiShop, ricarica, setKitDefinizioni, kitApertoId, onImpostaAperto, kitCopiato, onCopia, pacchettiImportabili = [], repartoDi = null, immaginePerProdotto = {}, diplomiModelli = [], master = [], chiOpera = "", tuttiIPacchetti = [] }) {
   const [mostraNuovo, setMostraNuovo] = useState(false);
   const [nomeNuovo, setNomeNuovo] = useState("");
   const [salvando, setSalvando] = useState(false);
@@ -88924,6 +89020,7 @@ function SezioneCorsoPacchetti({ corso, pacchetti, corsiKitProdotti, corsi, prod
             kitApertoId={kitApertoId} onImpostaAperto={onImpostaAperto} kitCopiato={kitCopiato} onCopia={onCopia}
             pacchettiImportabili={pacchettiImportabili}
             repartoDi={repartoDi} immaginePerProdotto={immaginePerProdotto}
+            diplomiModelli={diplomiModelli} master={master} chiOpera={chiOpera} tuttiIPacchetti={tuttiIPacchetti}
             onDuplicato={spostaSottoOriginale}
           />
         )
@@ -88939,7 +89036,7 @@ function SezioneCorsoPacchetti({ corso, pacchetti, corsiKitProdotti, corsi, prod
 // da Setting > Documenti e brand): tutti i corsi sono sempre visibili,
 // con i loro pacchetti sotto — ogni pacchetto è anche ciò che compare
 // nella tendina "Pacchetto/Kit" del modulo di iscrizione per quel corso
-function PaginaContenutoKit({ corsi, kitDefinizioni, setKitDefinizioni, corsiKitProdotti, prodottiShop, categorieProdotti = [], prodottiCategorie = [], prodottiImmagini = [], onBack, ricarica }) {
+function PaginaContenutoKit({ corsi, kitDefinizioni, setKitDefinizioni, corsiKitProdotti, prodottiShop, categorieProdotti = [], prodottiCategorie = [], prodottiImmagini = [], diplomiModelli = [], master = [], chiOpera = "", onBack, ricarica }) {
   const isMobile = useIsMobile();
   const corsiOrdinati = corsi.slice().sort((a, b) => a.nome.localeCompare(b.nome));
   const ordinaPacchetti = (arr) => arr.slice().sort((a, b) => (a.ordine || 0) - (b.ordine || 0) || a.nome.localeCompare(b.nome));
@@ -89030,6 +89127,7 @@ function PaginaContenutoKit({ corsi, kitDefinizioni, setKitDefinizioni, corsiKit
             kitApertoId={kitApertoId} onImpostaAperto={setKitApertoId} kitCopiato={kitCopiato} onCopia={onCopia}
             pacchettiImportabili={pacchettiImportabili}
             repartoDi={repartoDi} immaginePerProdotto={immaginePerProdotto}
+            diplomiModelli={diplomiModelli} master={master} chiOpera={chiOpera} tuttiIPacchetti={kitDefinizioni}
           />
         ))}
 
@@ -89040,6 +89138,7 @@ function PaginaContenutoKit({ corsi, kitDefinizioni, setKitDefinizioni, corsiKit
           kitApertoId={kitApertoId} onImpostaAperto={setKitApertoId} kitCopiato={kitCopiato} onCopia={onCopia}
           pacchettiImportabili={pacchettiImportabili}
           repartoDi={repartoDi} immaginePerProdotto={immaginePerProdotto}
+          diplomiModelli={diplomiModelli} master={master} chiOpera={chiOpera} tuttiIPacchetti={kitDefinizioni}
         />
       </div>
     </div>
@@ -91850,7 +91949,7 @@ function PannelloImportCsv({ costiCategorie, costiSottocategorie, spese, onClose
 // callback di navigazione interna (onBack/onCambiaSottoVista/…) sono no-op
 // qui, perché in questa vista non esiste una cronologia condivisa tra le
 // colonne — "← Indietro" in alto chiude l'intera vista e basta
-function VistaSchedeAffiancate({ quoteVenditoriSplit, locationPrezzi = [], iscrittiArr, ruoloUtente, codiceAmministratoreAttuale, puoAssegnareModelle = false, corsi, location, corsiDate, iscritti, master, utentiApp, fontDiplomi, segnaposti, costiCategorie, costiSottocategorie, spese, impegni = [], corsiGiorni, tipiModella, corsiTipiModella, venditori, kitDefinizioni, corsiKitProdotti = [], logisticaKitEdizioni = [], prodottiShop, venditeShop = [], accontiDaVerificare, ricarica, onBack }) {
+function VistaSchedeAffiancate({ quoteVenditoriSplit, locationPrezzi = [], iscrittiArr, ruoloUtente, codiceAmministratoreAttuale, puoAssegnareModelle = false, corsi, location, corsiDate, iscritti, master, utentiApp, fontDiplomi, segnaposti, costiCategorie, costiSottocategorie, spese, impegni = [], corsiGiorni, tipiModella, corsiTipiModella, venditori, kitDefinizioni, corsiKitProdotti = [], logisticaKitEdizioni = [], diplomiModelli = [], prodottiShop, venditeShop = [], accontiDaVerificare, ricarica, onBack }) {
   const cdById = useMemo(() => Object.fromEntries(corsiDate.map((cd) => [cd.id, cd])), [corsiDate]);
   return (
     <div style={{ background: "transparent", minHeight: "100vh", padding: "24px 0 60px" }}>
@@ -91883,7 +91982,7 @@ function VistaSchedeAffiancate({ quoteVenditoriSplit, locationPrezzi = [], iscri
                   master={master} fontDiplomi={fontDiplomi}
                   segnaposti={segnaposti} costiCategorie={costiCategorie} costiSottocategorie={costiSottocategorie}
                   spese={spese} impegni={impegni} corsiGiorni={corsiGiorni} tipiModella={tipiModella} corsiTipiModella={corsiTipiModella}
-                  venditori={venditori} kitDefinizioni={kitDefinizioni} corsiKitProdotti={corsiKitProdotti} logisticaKitEdizioni={logisticaKitEdizioni} prodottiShop={prodottiShop} venditeShop={venditeShop}
+                  venditori={venditori} kitDefinizioni={kitDefinizioni} corsiKitProdotti={corsiKitProdotti} logisticaKitEdizioni={logisticaKitEdizioni} diplomiModelli={diplomiModelli} prodottiShop={prodottiShop} venditeShop={venditeShop}
                   accontiDaVerificare={accontiDaVerificare}
                   ricarica={ricarica}
                   onBack={() => {}}
@@ -92331,6 +92430,9 @@ function Gestionale() {
   // checklist, quantità accessori inviati, se già scaricato dal magazzino
   const [corsiKitProdotti, setCorsiKitProdotti] = useState([]);
   const [kitDefinizioni, setKitDefinizioni] = useState([]);
+  // cosa sappiamo di un modello di diploma, per FILE: oggi se la firma
+  // della master e' gia' stampata dentro il PDF, e di chi e'
+  const [diplomiModelli, setDiplomiModelli] = useState([]);
   const [messaggiKit, setMessaggiKit] = useState([]);
   const [syncShopEsiti, setSyncShopEsiti] = useState([]);
   const [locationPrezzi, setLocationPrezzi] = useState([]);
@@ -92632,6 +92734,7 @@ function Gestionale() {
     corsi_kit_prodotti: async () => setCorsiKitProdotti(await leggiTutte(() => supabase.from("corsi_kit_prodotti").select("*").order("id"))),
     logistica_kit_edizioni: async () => setLogisticaKitEdizioni((await supabase.from("logistica_kit_edizioni").select("*")).data || []),
     kit_definizioni: async () => setKitDefinizioni((await supabase.from("kit_definizioni").select("*").order("nome")).data || []),
+    diplomi_modelli: async () => setDiplomiModelli((await supabase.from("diplomi_modelli").select("*")).data || []),
     messaggi_kit: async () => setMessaggiKit((await supabase.from("messaggi_kit").select("*")).data || []),
     sync_shop_esiti: async () => setSyncShopEsiti((await supabase.from("sync_shop_esiti").select("*").order("ts", { ascending: false }).limit(30)).data || []),
     inventario_sede: async () => setInventarioSede((await supabase.from("inventario_sede").select("*")).data || []),
@@ -92813,9 +92916,9 @@ function Gestionale() {
     // «Stampe»: la stessa lista di Gestione corsi, piu' quello che serve
     // ai due PDF — i pacchetti (da cui viene il modello del diploma) e le
     // due righe di impostazioni dei font/fogli
-    stampe: ["corsi", "location", "corsi_date", "iscritti", "master", "kit_definizioni", "font_diplomi", "segnaposti_config"],
+    stampe: ["corsi", "location", "corsi_date", "iscritti", "master", "kit_definizioni", "font_diplomi", "segnaposti_config", "diplomi_modelli"],
     verificaacconti: ["corsi", "location", "corsi_date", "iscritti", "acconti_da_verificare"],
-    schedeaffiancate: ["corsi", "location", "corsi_date", "iscritti", "master", "font_diplomi", "segnaposti_config", "costi_categorie", "costi_sottocategorie", "spese", "corsi_giorni", "tipi_modella", "corsi_tipi_modella", "venditori", "kit_definizioni", "prodotti_shop", "acconti_da_verificare", "quote_venditori_split", "hotel_prezzi", "hotel_periodi_speciali", "location_prezzi", "utenti_app", "impegno"],
+    schedeaffiancate: ["corsi", "location", "corsi_date", "iscritti", "master", "font_diplomi", "segnaposti_config", "costi_categorie", "costi_sottocategorie", "spese", "corsi_giorni", "tipi_modella", "corsi_tipi_modella", "venditori", "kit_definizioni", "prodotti_shop", "acconti_da_verificare", "quote_venditori_split", "hotel_prezzi", "hotel_periodi_speciali", "location_prezzi", "utenti_app", "impegno", "diplomi_modelli"],
     amministrazione: ["corsi", "location", "corsi_date", "iscritti", "master", "master_corsi", "corsi_date_docenti", "assistente", "assistente_corsi", "leva", "hotel", "spese", "costi_categorie", "costi_sottocategorie", "impostazioni_categorie_gruppi", "fornitori", "abbonamenti_contratti", "abbonamenti_importi", "fatture_ricevute_fic", "documento_fornitore", "note_credito_fic", "quote_venditori_split", "hotel_prezzi", "hotel_periodi_speciali", "impegno", "location_prezzi"],
     riconciliazione: ["documento_fornitore", "impegno", "riconciliazione", "scadenza_passiva", "preferenze_match_fornitore", "rettifica_scadenza_nota_credito", "fornitori", "costi_sottocategorie", "abbonamenti_contratti", "abbonamenti_importi", "costi_categorie"],
     anagrafiche: ["master", "assistente", "hotel", "location", "venditori", "fornitori", "spese", "citta", "costi_categorie", "costi_sottocategorie", "impostazioni_categorie_gruppi"],
@@ -92892,7 +92995,7 @@ function Gestionale() {
     ordiniinarrivo: ["vendite_shop", "vendite_simulate", "spedizioni_pos", "corsi", "corsi_date", "location", "iscritti", "sync_shop_esiti"],
     magazzinilocali: ["location", "inventario_sede", "magazzino_locale_consumabili", "prodotti_shop", "costi_sottocategorie"],
     spedizionipos: ["spedizioni_pos", "corsi", "corsi_date", "location", "prodotti_shop"],
-    contenutokit: ["corsi", "kit_definizioni", "corsi_kit_prodotti", "prodotti_shop", "prodotti_immagini", "categorie_prodotti", "prodotti_categorie"],
+    contenutokit: ["corsi", "kit_definizioni", "corsi_kit_prodotti", "prodotti_shop", "prodotti_immagini", "categorie_prodotti", "prodotti_categorie", "diplomi_modelli", "master"],
     statisticamaster: ["vendite_shop_storico", "prodotti_shop", "master", "target_vendite_prodotti"],
     gestionemaster: ["master", "venditori", "corsi", "corsi_date", "master_corsi", "corsi_date_docenti", "costi_categorie", "costi_sottocategorie", "impostazioni_categorie_gruppi"],
     gestionevenditori: ["venditori", "master"],
@@ -92944,7 +93047,7 @@ function Gestionale() {
     qrconsensi: ["corsi"],
     // "impegno" serve al riepilogo amministrativo: una quota in contanti
     // puo' essere rinviata agli impegni quando il cash del corso non basta
-    scheda: ["kit_definizioni", "corsi", "location", "corsi_date", "iscritti", "master", "master_corsi", "corsi_date_docenti", "assistente", "assistente_corsi", "leva", "hotel", "impostazioni_layout_iscrizioni", "font_diplomi", "segnaposti_config", "costi_categorie", "costi_sottocategorie", "spese", "impegno", "corsi_giorni", "tipi_modella", "corsi_tipi_modella", "venditori", "prodotti_shop", "acconti_da_verificare", "quote_venditori_split", "hotel_prezzi", "hotel_periodi_speciali", "vendite_shop", "location_prezzi", "utenti_app"],
+    scheda: ["kit_definizioni", "corsi", "location", "corsi_date", "iscritti", "master", "master_corsi", "corsi_date_docenti", "assistente", "assistente_corsi", "leva", "hotel", "impostazioni_layout_iscrizioni", "font_diplomi", "segnaposti_config", "costi_categorie", "costi_sottocategorie", "spese", "impegno", "corsi_giorni", "tipi_modella", "corsi_tipi_modella", "venditori", "prodotti_shop", "acconti_da_verificare", "quote_venditori_split", "hotel_prezzi", "hotel_periodi_speciali", "vendite_shop", "location_prezzi", "utenti_app", "diplomi_modelli"],
   };
 
   async function caricaIniziale() {
@@ -93702,7 +93805,7 @@ function Gestionale() {
     setStampaInCorso(`${cd.id}:${tipo}`);
     try {
       if (tipo === "diplomi") {
-        const r = await generaPdfDiplomi({ listaIscritti, corso, corsoData: cd, loc, master, fontDiplomi, kitDefinizioni });
+        const r = await generaPdfDiplomi({ listaIscritti, corso, corsoData: cd, loc, master, fontDiplomi, kitDefinizioni, diplomiModelli });
         if (r.esito === "nessun-iscritto") { window.alert(`${dove}\n\nNon ci sono iscritti in questa classe.`); return; }
         if (r.esito === "nessun-modello" || r.esito === "niente-generato") {
           window.alert(
@@ -93711,6 +93814,7 @@ function Gestionale() {
           );
           return;
         }
+        if ((r.avvisiFirma || []).length > 0) window.alert(`${dove}\n\nATTENZIONE, la firma:\n\n· ${r.avvisiFirma.join("\n\n· ")}`);
         if (r.senzaModello.length > 0) {
           window.alert(`${dove}\n\nDiplomi generati, tranne per queste:\n\n· ${r.senzaModello.join("\n· ")}`);
         }
@@ -94874,7 +94978,7 @@ function Gestionale() {
           master={master} fontDiplomi={fontDiplomi}
           segnaposti={segnaposti} costiCategorie={costiCategorie} costiSottocategorie={costiSottocategorie}
           spese={spese} corsiGiorni={corsiGiorni} tipiModella={tipiModella} corsiTipiModella={corsiTipiModella}
-          venditori={venditori} kitDefinizioni={kitDefinizioni} corsiKitProdotti={corsiKitProdotti} logisticaKitEdizioni={logisticaKitEdizioni} prodottiShop={prodottiShop}
+          venditori={venditori} kitDefinizioni={kitDefinizioni} corsiKitProdotti={corsiKitProdotti} logisticaKitEdizioni={logisticaKitEdizioni} diplomiModelli={diplomiModelli} prodottiShop={prodottiShop}
           accontiDaVerificare={accontiDaVerificare}
           ricarica={fetchDati}
           onBack={() => setView("verificaacconti")}
@@ -95919,6 +96023,7 @@ function Gestionale() {
         <PaginaContenutoKit
           corsi={corsi} kitDefinizioni={kitDefinizioni} setKitDefinizioni={setKitDefinizioni} corsiKitProdotti={corsiKitProdotti} prodottiShop={prodottiShop}
           categorieProdotti={categorieProdotti} prodottiCategorie={prodottiCategorie} prodottiImmagini={prodottiImmagini}
+          diplomiModelli={diplomiModelli} master={master} chiOpera={operatoreApp?.nome || ""}
           ricarica={fetchDati} onBack={() => setView("impostazioni")}
         />
       )}

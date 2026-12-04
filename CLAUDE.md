@@ -2526,6 +2526,89 @@ cassetto, e chi preleva deve saperlo. Ogni flusso ha la sua data: le buste
 quella del rientro, le vendite quella dell'ordine, le spese quella del
 pagamento. Prove in `prove/cassa-contanti-per-mese.test.jsx`.
 
+### La firma stampata è del modello, non della master (04/12/2026)
+
+Il titolare, davanti a un diploma di COLORI E CORREZIONI senza firma:
+«Chiara faceva solo Evolution Strokes e io ho caricato il diploma di
+Evolution Strokes già con la firma sopra, e quindi avevamo disattivato
+la creazione della firma per Chiara. Invece adesso Chiara si è trovata a
+fare colori e correzioni, e siccome c'è questa disattivazione, anche il
+diploma di colori e correzioni non viene firmato».
+
+**LA SPUNTA ERA SULLA COSA SBAGLIATA.** `master.diploma_gia_firmato`
+dice «questa **persona** non si firma», quindi la segue addosso su ogni
+corso che prende: era una scorciatoia per dire «quel **modello** è già
+firmato», e il giorno che Chiara ha preso anche COLORI E CORREZIONI quei
+diplomi sono usciti vuoti. La firma dei diplomi non è un'immagine, è il
+nome della master scritto nel font corsivo, e quel flag lo lascia in
+bianco.
+
+**MISURATO LEGGENDO I PDF, non i commenti:** tutti e 28 i modelli in
+archivio aperti con pdfjs, uno per uno. I file con la firma stampata
+dentro sono **due**:
+
+| modello | firma dentro | corso | master di oggi |
+|---|---|---|---|
+| `template-...-Evolution.pdf` | «Chiara Colonnelli», a `y=81` | EVOLUTION STROKES | CHIARA COLONNELLI |
+| `template-...-Areola.pdf` | «Chiara Colonnelli», a `y=81` | AREOLART | **VALENTINA CALASCIBETTA** |
+
+**E IL SECONDO È PEGGIO DEL PRIMO**, e non lo cercava nessuno: su
+AREOLART l'app scriveva la firma di **Valentina sopra quella di Chiara
+già stampata**. Due firme, una di chi non ha tenuto il corso. Le due
+edizioni sono del 14/02 e del 07/03/2027, quindi non è ancora uscito
+niente — ma era un foglio da non consegnare.
+
+**LA RIGA È PER FILE, non per pacchetto e non per corso**
+(`diplomi_modelli`, chiave il percorso). I modelli **sono condivisi**: il
+Micro sta addosso a 7 pacchetti, il PMU BASE a 11, il Needling a 7,
+Evolution a 2. Con una colonna sul pacchetto, marcare il PMU base
+vorrebbe dire spuntare **undici** caselle, e dimenticarne una vuol dire
+un pacchetto che stampa due firme mentre gli altri dieci no. E non è del
+corso: `PMU BASE` ha **sette** modelli diversi fra i suoi pacchetti, e
+il modello del Micro lo usano tre corsi.
+
+**LA FIRMA SI DECIDE PER ALLIEVA, non per classe.** Il modello lo decide
+il **pacchetto** di ciascuna (`percorsoDiplomaDi`), quindi due allieve
+della stessa classe possono averne due diversi — uno già firmato e uno
+no. Prima era un testo solo, calcolato una volta in cima alla funzione.
+
+**La riga porta anche DI CHI è la firma** (`firma_di`), e non è una
+curiosità: è l'unica cosa che permette di dire «questo modello porta la
+firma di un'altra persona» quando il corso passa a qualcun altro — cioè
+il caso di AREOLART. Chi stampa lo legge **prima del foglio**, in tutti
+e due i posti che generano diplomi.
+
+**Le due ragioni per non firmare restano due, e sono fatti diversi:** il
+modello è già firmato (segue il **file**) oppure quella master firma a
+mano su qualunque corso tenga (segue la **persona**). La colonna sulla
+master non si cancella e il suo ramo resta; **la spunta di Chiara è
+stata spenta**, ed era l'unica delle 19 master ad averla.
+
+**E `toTitleCase` è uscito da App.jsx** (`src/testo-maiuscole.js`): la
+regola della firma ha bisogno della stessa, e la mia prima copia
+maiuscolava anche dopo l'apostrofo — su «D'ANGELO» una diceva
+«D'angelo» e l'altra «D'Angelo», sullo stesso diploma. Lo leggono 220
+punti e nessuno di loro è cambiato.
+
+La spunta sta in **Impostazioni → Tipologie di kit**, sotto il modello
+associato, e dice a quanti pacchetti vale quel file. La scrittura conta
+le righe cambiate: un upsert che non ha toccato niente dice «va bene»
+uguale, e qui vorrebbe dire una firma che si crede segnata e un diploma
+che continua a uscire con due nomi sopra.
+
+Migrazione `20261204180000` (tabella, le due righe misurate, la spunta
+di Chiara spenta; rollback dentro, e dice che tornando indietro COLORI E
+CORREZIONI torna senza firma e AREOLART torna a portarne due). Prove in
+`prove/firma-del-modello.test.jsx` (25): il caso vero, i tre casi del
+calcolo, i bordi (modello sconosciuto = si firma, `firma_inclusa` senza
+nome che non segnala), la pagina **montata e la spunta premuta** — con
+il nome chiesto e normalizzato, la domanda annullata che non scrive
+niente — e le guardie: la decisione per allieva, i chiamanti che passano
+i modelli, la tabella nella mappa che **carica** (è il guasto del
+03/12), e l'avviso che si legge prima del foglio. **Provate rosse**
+rimettendo i guasti: cade la regola in 5 prove, la tabella non chiesta
+in 1, la scrittura che non conta in 1.
+
 ### Il viaggio è di una persona, e lo stato del corso si calcola (04/12/2026)
 
 Il titolare: «lo stato del viaggio di un corso è salvato in più punti che
