@@ -71,6 +71,7 @@ import { statoViaggioCorso, viaggioDiChiGuarda, partecipantiViaggio } from "./co
 // la firma del diploma, e due copie un giorno scrivono due nomi diversi
 import { toTitleCase } from "./testo-maiuscole.js";
 import { modelloPerPercorso, firmaDelDiploma } from "./certificati/firma-diploma.js";
+import { classeColTerminale, cittaNormalizzata } from "./pos/terminale.js";
 // `inRitardo` qui si chiama `riordinoInRitardo`, e NON e' pignoleria:
 // dentro PaginaAdvisor esiste gia' un `const inRitardo` che e' l'elenco
 // dei prodotti da ordinare in ritardo — un array, non una funzione — e
@@ -76022,7 +76023,27 @@ export function PaginaPOS({ prodottiShop, categorieProdotti, prodottiCategorie, 
   // (`terminale_fisico`), ed e' scritto sulla vendita. Per questo NON
   // diventa la scelta di partenza: chi sta al banco apre sul QR, che e'
   // l'unica carta che si prova, e passa al terminale quando lo usa.
-  const terminaleFisicoDisponibile = chiAmministra || !!preselezioneFiera;
+  // E A UNA MASTER CHE STA IN UNA CLASSE A ROMA (04/12/2026).
+  //
+  // Il titolare: «mi devi attivare la modalità di pagamento POS sulle
+  // master quando stanno in un corso a Roma. Nelle altre località
+  // glielo lasci disattivato, ma se la master apre il suo POS perché sta
+  // in una classe a Roma, devi attivare il pagamento anche con il POS
+  // fisico».
+  //
+  // È il terzo caso della stessa regola, e per lo stesso motivo dei due
+  // di prima: il terminale è un oggetto, e conta dove si trova. Sta in
+  // sede, cioè a Roma. Le altre città restano come erano — offrirlo a
+  // Milano vorrebbe dire dichiarare incassata una vendita su una
+  // macchina che non è in quella stanza.
+  //
+  // «In quale classe sta adesso» NON è una nozione nuova: sono le classi
+  // che il POS già considera sue (`corsiEleggibiliPos`), cioè i giorni
+  // del corso più i cinque dopo e solo dove è assegnata. La regola e il
+  // suo tranello — per chi NON è una master quell'elenco è tutto il
+  // calendario — stanno in `src/pos/terminale.js`.
+  const classeARoma = classeColTerminale(operatore, corsiEleggibiliPos);
+  const terminaleFisicoDisponibile = chiAmministra || !!preselezioneFiera || !!classeARoma;
   const corsoPosSel = corsiEleggibiliPos.find((cd) => cd.id === corsoPosId) || null;
   // Capita che un amministratore dia una mano a una master vendendo dal
   // proprio telefono. La vendita e' sua, non di chi tiene il telefono:
@@ -79881,8 +79902,9 @@ export function PaginaPOS({ prodottiShop, categorieProdotti, prodottiCategorie, 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: isMobile ? 6 : 8, marginBottom: isMobile ? 10 : 14 }}>
             {[
               { k: "stripe", l: "Stripe", sotto: "Paga lei col telefono", Icona: IconaAnelloLink, scelto: metodoPagamento === "pos" && modoIncassoPos !== "esterno", premi: () => { setMetodoPagamento("pos"); setModoIncassoPos("qr"); setMsgQr(""); } },
-              // il terminale esiste dove esiste: in amministrazione e al
-              // banco di una fiera. Dove non c'è, il tasto non c'è — un
+              // il terminale esiste dove esiste: in amministrazione, al
+              // banco di una fiera e — dal 04/12/2026 — in una classe a
+              // Roma, dov'è la sede. Dove non c'è, il tasto non c'è — un
               // tasto che non si può premere è un dubbio, non una scelta
               // — e gli altri tre scorrono a riempire la griglia
               terminaleFisicoDisponibile
@@ -79898,6 +79920,18 @@ export function PaginaPOS({ prodottiShop, categorieProdotti, prodottiCategorie, 
               />
             ))}
           </div>
+          {/* PERCHÉ IL TERMINALE È COMPARSO. Una master lo vede solo
+              dove c'è, e senza una riga che lo dica un tasto che un
+              giorno c'è e un giorno no si legge come un difetto. Si
+              scrive solo per lei: chi amministra ce l'ha sempre, e chi
+              sta in fiera ha già il suo avviso. */}
+          {classeARoma && !chiAmministra && !preselezioneFiera && (
+            <div data-terminale-perche style={{ ...fontBody, fontSize: isMobile ? 11.5 : 12, color: NOTTE.testoTenue, marginTop: -4, marginBottom: isMobile ? 10 : 14, lineHeight: 1.45 }}>
+              Sei in una classe a <b>{cittaNormalizzata(classeARoma.citta)}</b>, dove c'è il terminale:
+              puoi incassare anche col <b>POS fisico</b>. Nelle altre città questa scelta non compare,
+              e resta il QR.
+            </div>
+          )}
           </>
           )}
 

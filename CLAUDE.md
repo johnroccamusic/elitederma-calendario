@@ -2526,6 +2526,73 @@ cassetto, e chi preleva deve saperlo. Ogni flusso ha la sua data: le buste
 quella del rientro, le vendite quella dell'ordine, le spese quella del
 pagamento. Prove in `prove/cassa-contanti-per-mese.test.jsx`.
 
+### Il POS fisico a una master che sta in una classe a Roma (04/12/2026)
+
+Il titolare: «mi devi attivare la modalità di pagamento POS sulle master
+quando stanno in un corso a Roma. Nelle altre località glielo lasci
+disattivato, ma se la master apre il suo POS perché sta in una classe a
+Roma, devi attivare il pagamento anche con il POS fisico».
+
+**È il terzo caso della stessa regola, e per lo stesso motivo dei due di
+prima:** il terminale è un **oggetto**, e conta dove si trova. Chi
+amministra ce l'ha perché sta in amministrazione (7/11/2026); chi sta al
+banco di una fiera perché lì lo si porta (7/11/2026); e una master che
+tiene una classe a **Roma** perché la sede è lì.
+
+**Le altre città restano come erano**, ed è metà della richiesta: a
+Milano o a Napoli il terminale non c'è, e offrirlo vorrebbe dire
+dichiarare incassata una vendita su una macchina che non è in quella
+stanza. Lì la carta resta il **QR**, che è l'unica strada in cui il
+pagamento si **prova** (23/10/2026) — col terminale si **dichiara**.
+
+**«IN QUALE CLASSE STA ADESSO» NON È UNA NOZIONE NUOVA:** sono le classi
+che il POS già considera sue (`corsiEleggibiliPos`) — i giorni del corso
+più i cinque dopo, e solo dove è assegnata, seconda master compresa. Due
+idee di questa cosa direbbero due cose sullo stesso banco: la tendina del
+corso una classe e il terminale un'altra. La coda di cinque giorni è
+voluta: una vendita incassata col terminale durante il corso si registra
+anche il giorno dopo, e se la scelta sparisse non si potrebbe più
+scrivere com'è stata incassata.
+
+**IL TRANELLO È IL TIPO DI OPERATORE, e senza quella riga la regola si
+apre a tutti:** per chi **non** è una master `corsiEleggibiliPos` sono
+**tutte** le classi della finestra, e a Roma ce n'è quasi sempre una —
+quindi il terminale comparirebbe a qualunque venditore, sempre. Una prova
+lo inchioda, e **provata rossa** togliendo il controllo cadono due prove.
+
+**VELLETRI NON È ROMA** (tre classi in archivio): è provincia, ma il
+terminale sta in ufficio. La città si confronta **normalizzata**, perché
+in `corsi_date.citta` Roma è sempre «ROMA» (48 su 48, misurato) ma altre
+no — «san severo», «Camaiore (LU)». L'elenco sta in **un posto solo**
+(`CITTA_COL_TERMINALE` in `src/pos/terminale.js`), e una prova pretende
+che App.jsx non ne tenga una copia: due liste aprirebbero il terminale in
+una città e non nell'altra. Aggiungerne una è **una parola**, ed è una
+decisione del titolare.
+
+**Un'assistente non ce l'ha**, ed è quello che è stato chiesto («sulle
+master»). Non costa niente — la carta una strada ce l'ha comunque, il QR
+— e aprirla anche a lei è una decisione, non una casella da allargare di
+nascosto.
+
+**La riga che dice PERCHÉ il tasto è comparso** si scrive solo alla
+master («Sei in una classe a ROMA, dove c'è il terminale… nelle altre
+città questa scelta non compare»): chi amministra ce l'ha sempre e chi è
+in fiera ha già il suo avviso, e un tasto che un giorno c'è e un giorno
+no, senza una parola, si legge come un difetto.
+
+**E resta una dichiarazione, non una prova**, come dal 7/11: il database
+accetta `terminale_fisico` da chiunque, perché con un account Supabase
+per tutto lo staff nel JWT non c'è il ruolo (§ 4). Questa è una
+serratura della pagina, e diventa una policy il giorno in cui i ruoli
+passeranno dal JWT. Per lo stesso motivo **non diventa la scelta di
+partenza**: dal 9/11/2026 il POS nasce senza nessun metodo scelto.
+
+Nessuna migrazione, nessun dato toccato. Prove in
+`prove/terminale-a-roma.test.jsx` (15): la città e i suoi bordi, chi lo
+prende e chi no, il tranello del tipo, e il **banco montato per davvero**
+— a Roma i quattro tasti e la riga che spiega, a Milano tre tasti e
+nessuna riga. **Provate rosse** tutte e due le guardie.
+
 ### La firma stampata è del modello, non della master (04/12/2026)
 
 Il titolare, davanti a un diploma di COLORI E CORREZIONI senza firma:
