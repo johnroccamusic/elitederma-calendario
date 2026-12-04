@@ -2526,6 +2526,38 @@ cassetto, e chi preleva deve saperlo. Ogni flusso ha la sua data: le buste
 quella del rientro, le vendite quella dell'ordine, le spese quella del
 pagamento. Prove in `prove/cassa-contanti-per-mese.test.jsx`.
 
+### Una voce della cassa si apre sulle sue righe (04/12/2026)
+
+Il titolare, dal telefono: «ho aperto adesso la cassa contanti e sulla
+riga dei movimenti c'è scritto **prelievi 8**. Io col dito vorrei
+cliccare su prelievi 8 e vedere il dettaglio».
+
+**Un numero senza le righe che lo compongono si può solo credere.** Per
+sapere *perché* erano usciti dei soldi bisognava andarli a cercare da
+un'altra parte — e il conteggio fra parentesi, scritto lì apposta, era
+l'invito a premere una cosa che non si premeva.
+
+Adesso ogni voce del mese con almeno un movimento si apre sotto di sé:
+data, **cos'era** e importo. **Il riporto e il saldo no**, e non è una
+dimenticanza: non sono una lista, sono due somme — e una riga che si
+preme e non fa niente è peggio di una che non si preme, perché fa
+credere che manchi qualcosa.
+
+**LA NOTA NASCE COL FLUSSO, non la ricostruisce chi disegna**: un
+prelievo porta il suo motivo, una spesa la sua descrizione, una busta la
+**classe** da cui è rientrata (nome del corso, città e data, lette da
+`corsi`/`corsiDate` che la pagina ha già), un'appendice anche il suo
+numero, e una vendita mista dice che in cassa è entrata solo la parte in
+contanti. Due idee di «che cos'era questo movimento» un giorno direbbero
+due cose sulla stessa riga.
+
+Sul telefono la riga premibile è più alta (il dito non mira), e si
+richiude ripremendola. Prove in `prove/cassa-contanti-per-mese.test.jsx`
+(7), col pannello montato e la riga premuta davvero: le righe giuste e
+non quelle delle altre voci, l'ordine per data, il riporto e il saldo
+che non si premono, e una voce senza movimenti nel mese che non si apre.
+**Provate rosse.**
+
 ### L'alloggio provvisorio in Operativo corsi (28/10/2026)
 
 Da «Gestisci» della colonna Hotel, anche su un corso già stabilito, la

@@ -52566,6 +52566,8 @@ export function PannelloCassaContanti({
 }) {
   const isMobile = useIsMobile();
   const [movimenti, setMovimenti] = useState(null);
+  // quale voce del mese è aperta sul suo dettaglio (04/12/2026)
+  const [dettaglioVoce, setDettaglioVoce] = useState(null);
   const [buste, setBuste] = useState([]);
   // le buste dopo la prima (appendici chiuse), tutte: quelle rientrate
   // dall'apertura in poi entrano nel saldo, tutte servono a sapere che
@@ -52665,14 +52667,28 @@ export function PannelloCassaContanti({
   // in cui sono state depositate, le vendite con la data dell'ordine, i movimenti
   // con la loro, le spese con il giorno del pagamento. Quello che sta
   // prima del mese e' il riporto; quello che sta dentro sono i parziali.
+  // OGNI FLUSSO PORTA ANCHE COSA ERA. 04/12/2026, il titolare: «sulla
+  // riga dei movimenti c'è scritto prelievi 8. Io col dito vorrei
+  // cliccare su prelievi 8 e vedere il dettaglio». Un numero senza le
+  // righe che lo compongono si può solo credere: per sapere PERCHÉ sono
+  // usciti dei soldi bisognava andarli a cercare da un'altra parte.
+  // Quindi la `nota` nasce qui, insieme alla cifra, e non la ricostruisce
+  // chi disegna — due idee di «che cos'era questo movimento» un giorno
+  // direbbero due cose sulla stessa riga.
+  const nomeClasseBusta = (corsoDataId) => {
+    const cd = (corsiDate || []).find((x) => x.id === corsoDataId);
+    if (!cd) return "";
+    const corso = (corsi || []).find((c) => c.id === cd.corso_id);
+    return [corso?.nome, cd.citta, cd.data_inizio ? fmtData(cd.data_inizio) : ""].filter(Boolean).join(" · ");
+  };
   const flussi = useMemo(() => [
-    ...buste.map((b) => ({ data: String(b.busta_depositata_il || "").slice(0, 10), importo: Number(b.busta_importo) || 0, voce: "buste" })),
-    ...appendiciDepositate.map((b) => ({ data: String(b.depositata_il || "").slice(0, 10), importo: Number(b.importo) || 0, voce: "buste" })),
-    ...elencoVenditeCassa.map((v) => ({ data: String(v.data_ordine || "").slice(0, 10), importo: Number(v.totale) || 0, voce: (Number(v.totale) || 0) < 0 ? "rimborsi" : "vendite" })),
-    ...(movimenti || []).filter((m) => m.tipo === "versamento").map((m) => ({ data: String(m.data || "").slice(0, 10), importo: Number(m.importo) || 0, voce: "versamenti" })),
-    ...(movimenti || []).filter((m) => m.tipo === "prelievo").map((m) => ({ data: String(m.data || "").slice(0, 10), importo: -(Number(m.importo) || 0), voce: "prelievi" })),
-    ...elencoSpeseCassa.map((x) => ({ data: String(x.data_pagamento || "").slice(0, 10), importo: -(Number(x.totale) || 0), voce: "spese" })),
-  ], [buste, appendiciDepositate, elencoVenditeCassa, movimenti, elencoSpeseCassa]);
+    ...buste.map((b) => ({ data: String(b.busta_depositata_il || "").slice(0, 10), importo: Number(b.busta_importo) || 0, voce: "buste", nota: nomeClasseBusta(b.id) })),
+    ...appendiciDepositate.map((b) => ({ data: String(b.depositata_il || "").slice(0, 10), importo: Number(b.importo) || 0, voce: "buste", nota: [nomeClasseBusta(b.corso_data_id), b.numero ? `appendice ${b.numero}` : ""].filter(Boolean).join(" · ") })),
+    ...elencoVenditeCassa.map((v) => ({ data: String(v.data_ordine || "").slice(0, 10), importo: Number(v.totale) || 0, voce: (Number(v.totale) || 0) < 0 ? "rimborsi" : "vendite", nota: v.metodo_pagamento === "misto" ? "vendita mista: in cassa solo la parte in contanti" : "" })),
+    ...(movimenti || []).filter((m) => m.tipo === "versamento").map((m) => ({ data: String(m.data || "").slice(0, 10), importo: Number(m.importo) || 0, voce: "versamenti", nota: m.motivo || "" })),
+    ...(movimenti || []).filter((m) => m.tipo === "prelievo").map((m) => ({ data: String(m.data || "").slice(0, 10), importo: -(Number(m.importo) || 0), voce: "prelievi", nota: m.motivo || "" })),
+    ...elencoSpeseCassa.map((x) => ({ data: String(x.data_pagamento || "").slice(0, 10), importo: -(Number(x.totale) || 0), voce: "spese", nota: x.descrizione || "" })),
+  ], [buste, appendiciDepositate, elencoVenditeCassa, movimenti, elencoSpeseCassa, corsi, corsiDate]);
   const inizioMese = `${meseVista}-01`;
   const fineMese = `${meseVista}-31`;
   const contoMese = useMemo(() => {
@@ -52689,7 +52705,12 @@ export function PannelloCassaContanti({
       spese: somma(dentro, "spese"),
     };
     const fine = round2(riporto + dentro.reduce((s, f) => s + f.importo, 0));
-    return { riporto, ...voci, fine };
+    // le righe di ogni voce, ordinate per data: sono quelle che si aprono
+    // premendo la riga del riepilogo
+    const righe = {};
+    dentro.forEach((f) => { (righe[f.voce] = righe[f.voce] || []).push(f); });
+    Object.values(righe).forEach((l) => l.sort((a, b) => String(a.data).localeCompare(String(b.data))));
+    return { riporto, ...voci, fine, righe };
   }, [flussi, inizioMese, fineMese, saldoIniziale]);
   const meseApertura = String(apertura?.aperta_il || "").slice(0, 7);
   const meseCorrente = dataOggiStr().slice(0, 7);
@@ -52995,21 +53016,57 @@ export function PannelloCassaContanti({
         </div>
         {[
           { voce: meseApertura && meseVista <= meseApertura ? `Saldo all'apertura (${fmtData(apertura.aperta_il)})` : "Riporto dal mese precedente", importo: contoMese.riporto, segno: 0 },
-          { voce: `Buste rientrate dai corsi (${contoMese.nBuste})`, importo: contoMese.buste, segno: 1 },
-          { voce: "Vendite in contanti al banco, fuori dai corsi", importo: contoMese.vendite, segno: 1 },
-          ...(contoMese.rimborsi > 0 ? [{ voce: "Resi e annullamenti rimborsati in contanti", importo: contoMese.rimborsi, segno: -1 }] : []),
-          { voce: `Versamenti (${contoMese.nVersamenti})`, importo: contoMese.versamenti, segno: 1 },
-          { voce: `Prelievi (${contoMese.nPrelievi})`, importo: contoMese.prelievi, segno: -1 },
-          { voce: "Spese pagate dalla cassa", importo: contoMese.spese, segno: -1 },
+          { voce: `Buste rientrate dai corsi (${contoMese.nBuste})`, importo: contoMese.buste, segno: 1, chiave: "buste" },
+          { voce: "Vendite in contanti al banco, fuori dai corsi", importo: contoMese.vendite, segno: 1, chiave: "vendite" },
+          ...(contoMese.rimborsi > 0 ? [{ voce: "Resi e annullamenti rimborsati in contanti", importo: contoMese.rimborsi, segno: -1, chiave: "rimborsi" }] : []),
+          { voce: `Versamenti (${contoMese.nVersamenti})`, importo: contoMese.versamenti, segno: 1, chiave: "versamenti" },
+          { voce: `Prelievi (${contoMese.nPrelievi})`, importo: contoMese.prelievi, segno: -1, chiave: "prelievi" },
+          { voce: "Spese pagate dalla cassa", importo: contoMese.spese, segno: -1, chiave: "spese" },
           { voce: `Saldo a fine ${etichettaMese(meseVista).toLowerCase()}`, importo: contoMese.fine, segno: 0, forte: true },
-        ].map((r) => (
-          <div key={r.voce} data-campo={r.forte ? "saldo-fine-mese" : undefined} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "6px 0", borderTop: `1px solid ${CREAM_BORDER}`, ...fontBody, fontSize: isMobile ? 12 : 13, color: NAVY, fontWeight: r.forte ? 700 : 400 }}>
-            <span style={{ minWidth: 0 }}>{r.voce}</span>
-            <span style={{ fontWeight: 700, whiteSpace: "nowrap", color: r.segno < 0 ? "#C0392B" : r.segno > 0 ? "#2E7D32" : NAVY }}>
-              {r.segno < 0 ? "− " : r.segno > 0 ? "+ " : ""}{euroRiepilogo(r.importo)}
-            </span>
-          </div>
-        ))}
+        ].map((r) => {
+          // OGNI VOCE SI APRE SULLE SUE RIGHE. 04/12/2026: «vorrei
+          // cliccare su prelievi 8 e vedere il dettaglio». Un numero
+          // senza le righe che lo compongono si puo' solo credere.
+          // Il riporto e il saldo non si aprono: non sono una lista,
+          // sono due somme — e una riga che si preme e non fa niente e'
+          // peggio di una che non si preme.
+          const righe = r.chiave ? (contoMese.righe?.[r.chiave] || []) : [];
+          const apribile = righe.length > 0;
+          const aperta2 = dettaglioVoce === r.chiave && apribile;
+          return (
+            <div key={r.voce} style={{ borderTop: `1px solid ${CREAM_BORDER}` }}>
+              <div
+                data-campo={r.forte ? "saldo-fine-mese" : undefined}
+                data-voce-mese={apribile ? r.chiave : undefined}
+                onClick={apribile ? () => setDettaglioVoce(aperta2 ? null : r.chiave) : undefined}
+                role={apribile ? "button" : undefined}
+                tabIndex={apribile ? 0 : undefined}
+                onKeyDown={apribile ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDettaglioVoce(aperta2 ? null : r.chiave); } } : undefined}
+                style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: isMobile && apribile ? "10px 0" : "6px 0", ...fontBody, fontSize: isMobile ? 12 : 13, color: NAVY, fontWeight: r.forte ? 700 : 400, cursor: apribile ? "pointer" : undefined }}
+              >
+                <span style={{ minWidth: 0 }}>
+                  {apribile && <span style={{ color: MUTED, marginRight: 6 }}>{aperta2 ? "▾" : "▸"}</span>}
+                  {r.voce}
+                </span>
+                <span style={{ fontWeight: 700, whiteSpace: "nowrap", color: r.segno < 0 ? "#C0392B" : r.segno > 0 ? "#2E7D32" : NAVY }}>
+                  {r.segno < 0 ? "− " : r.segno > 0 ? "+ " : ""}{euroRiepilogo(r.importo)}
+                </span>
+              </div>
+              {aperta2 && (
+                <div data-dettaglio-voce={r.chiave} style={{ padding: "2px 0 8px", display: "grid", gap: 4 }}>
+                  {righe.map((f, i) => (
+                    <div key={`${f.data}-${i}`} style={{ display: "flex", justifyContent: "space-between", gap: 10, ...fontBody, fontSize: isMobile ? 11.5 : 12, color: MUTED, paddingLeft: 14 }}>
+                      <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                        {fmtData(f.data)}{f.nota ? ` · ${f.nota}` : ""}
+                      </span>
+                      <span style={{ whiteSpace: "nowrap", fontWeight: 600 }}>{euroRiepilogo(Math.abs(f.importo))}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
