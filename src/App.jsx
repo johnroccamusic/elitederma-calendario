@@ -121,7 +121,7 @@ import { cercaProdottiPerTesto } from "./pos/prezzo-al-banco.js";
 import { cercaLocandinePerTesto } from "./regole/locandina-corso.js";
 import { periodoFiera, oggiRoma } from "./eventi/fiera-iscrizioni.js";
 import { statoDi, aggiornaStatoDopoAcconto, iscrittiAttiviDi, copiaInAttesa, quandoEArrivatoIlModulo } from "./iscrizioni/stato.js";
-import { iscrittiDaPreparare, iscrittiPerIlConto, kitDiChiNonViene, spostamentiDaClasse, eRitirata } from "./iscrizioni/ritiro.js";
+import { quotaVenditoreDovuta, iscrittiDaPreparare, iscrittiPerIlConto, kitDiChiNonViene, spostamentiDaClasse, eRitirata } from "./iscrizioni/ritiro.js";
 import AvvisoKitChiNonViene from "./iscrizioni/AvvisoKitChiNonViene.jsx";
 import PannelloRitiro from "./iscrizioni/PannelloRitiro.jsx";
 import { inviaModulo, linkModulo } from "./iscrizioni/invio.js";
@@ -12494,7 +12494,7 @@ export function CommissioniSuiCorsi({ iscritti, corsiDate, corsi, location, isMo
       voce.pattuito = round2(voce.pattuito + (i.totale_pattuito || 0));
       // la quota scritta sull'iscrizione, non una percentuale ricalcolata:
       // e' quella che la venditrice ha visto quando ha chiuso la vendita
-      voce.quota = round2(voce.quota + (i.quota_venditore || 0));
+      voce.quota = round2(voce.quota + quotaVenditoreDovuta(i));
       perEdizione.set(cd.id, voce);
     });
     const perMese = new Map();
@@ -12865,7 +12865,7 @@ export function PaginaDashboardVenditori({ eventi = [], onApriEvento,
   const numeroChiusure = chiusure.length;
   const valoreVenduto = round2(chiusure.reduce((s, { iscritto }) => s + (iscritto.totale_pattuito || 0), 0));
   const ticketMedio = numeroChiusure > 0 ? round2(valoreVenduto / numeroChiusure) : 0;
-  const commissioniGenerate = round2(chiusure.reduce((s, { iscritto }) => s + (iscritto.quota_venditore || 0), 0));
+  const commissioniGenerate = round2(chiusure.reduce((s, { iscritto }) => s + quotaVenditoreDovuta(iscritto), 0));
 
   // periodo immediatamente precedente a quello scelto, stessa durata:
   // mese prima se "Ultimo mese", altrimenti (trimestre mobile o
@@ -12913,7 +12913,7 @@ export function PaginaDashboardVenditori({ eventi = [], onApriEvento,
       ? iscritti.filter((i) => (i.tutor || "").trim().toUpperCase() === nomeNorm && i.vecchia_iscrizione)
       : [];
     const righe = [...righeNormali, ...righeVecchie];
-    return { count: righe.length, commissioni: righe.reduce((s, i) => s + (i.quota_venditore || 0), 0) };
+    return { count: righe.length, commissioni: righe.reduce((s, i) => s + quotaVenditoreDovuta(i), 0) };
   }, [iscritti, venditoreSel, rangePrecedente, periodo]);
   const numeroChiusurePrecedenti = statsPrecedenti.count;
 
@@ -12943,7 +12943,7 @@ export function PaginaDashboardVenditori({ eventi = [], onApriEvento,
   // logica già usata per "Archivio corsi", nessun interruttore manuale):
   // finché il corso non è concluso resta "in arrivo"
   const chiusureInAttesa = tutteLeVenditeVenditore.filter(({ corsoData }) => corsoData && corsoData.data_fine >= oggiStr);
-  const daIncassare = round2(chiusureInAttesa.reduce((s, { iscritto }) => s + (iscritto.quota_venditore || 0), 0));
+  const daIncassare = round2(chiusureInAttesa.reduce((s, { iscritto }) => s + quotaVenditoreDovuta(iscritto), 0));
   const dataUltimaScadenza = chiusureInAttesa.reduce((max, { corsoData }) => (!max || corsoData.data_fine > max ? corsoData.data_fine : max), null);
   const corsiInAttesaCount = new Set(chiusureInAttesa.map(({ corsoData }) => corsoData?.id)).size;
 
@@ -12974,7 +12974,7 @@ export function PaginaDashboardVenditori({ eventi = [], onApriEvento,
   chiusureInAttesa.forEach(({ iscritto, corsoData }) => {
     if (!corsoData) return;
     if (!perEdizione[corsoData.id]) perEdizione[corsoData.id] = { corsoData, totale: 0 };
-    perEdizione[corsoData.id].totale += iscritto.quota_venditore || 0;
+    perEdizione[corsoData.id].totale += quotaVenditoreDovuta(iscritto);
   });
   const commissioniInArrivo = Object.values(perEdizione).sort((a, b) => a.corsoData.data_fine.localeCompare(b.corsoData.data_fine));
 
@@ -30843,7 +30843,7 @@ function BottonePulsanteScheda({ p }) {
 function raggruppaQuoteVenditori(listaIscritti) {
   const perVenditore = new Map();
   (listaIscritti || []).forEach((i) => {
-    const quota = i.quota_venditore || 0;
+    const quota = quotaVenditoreDovuta(i);
     if (!quota) return;
     const nome = (i.tutor || "").trim();
     const chiave = nome.toUpperCase() || "__senza__";
@@ -30933,7 +30933,7 @@ function calcolaRigheSpeseCorso(corsoData, { iscritti, corsiDateDocenti, master,
   // la quota venditore di ogni iscritto è un costo della classe a tutti gli
   // effetti (va pagata al venditore): fa parte del totale costi anche prima
   // che l'amministratore compili qualunque altro campo del pannello
-  const quoteVenditoreClasse = round2(listaIscritti.reduce((s, i) => s + (i.quota_venditore || 0), 0));
+  const quoteVenditoreClasse = round2(listaIscritti.reduce((s, i) => s + quotaVenditoreDovuta(i), 0));
 
   // riga "Quota venditore": stesso formato delle altre righe della
   // tabella spese (in linea con Compenso Master/Costo location/Quota
@@ -89518,7 +89518,7 @@ function corrispondeAmbitoDiretto(s, filtri, corsiDateById) {
 function generaVociCommissioniVenditori(corsiDate, iscritti) {
   const corsiDateById = Object.fromEntries((corsiDate || []).map((cd) => [cd.id, cd]));
   const perClasse = {};
-  (iscritti || []).forEach((i) => { if (i.quota_venditore) perClasse[i.corso_data_id] = round2((perClasse[i.corso_data_id] || 0) + i.quota_venditore); });
+  (iscritti || []).forEach((i) => { const q = quotaVenditoreDovuta(i); if (q) perClasse[i.corso_data_id] = round2((perClasse[i.corso_data_id] || 0) + q); });
   return Object.entries(perClasse).map(([classeId, tot]) => {
     const cd = corsiDateById[classeId];
     if (!cd) return null;

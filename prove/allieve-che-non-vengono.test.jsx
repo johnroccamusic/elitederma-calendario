@@ -18,7 +18,7 @@ import { monta, clicca, scrivi, scegli, attendi } from "./aiuto.js";
 import { rispondiCon } from "./preparazione.js";
 import {
   iscrittiPerIlConto, iscrittiDaPreparare, kitDiChiNonViene, esitoAccontoPer,
-  paccoGiaPartito, spostamentiDaClasse, accontoTrattenutoDi,
+  paccoGiaPartito, spostamentiDaClasse, accontoTrattenutoDi, quotaVenditoreDovuta,
 } from "../src/iscrizioni/ritiro.js";
 import { iscrizioneAttiva } from "../src/iscrizioni/stato.js";
 import PannelloRitiro from "../src/iscrizioni/PannelloRitiro.jsx";
@@ -118,6 +118,36 @@ describe("i soldi: a quale corso va l'acconto", () => {
   it("chi frequenta normalmente resta com'e'", () => {
     const m = maria();
     expect(iscrittiPerIlConto([m], PRIMA)).toEqual([m]);
+  });
+});
+
+describe("la quota del venditore segue il corso che si fa", () => {
+  const quote = (righe) => righe.reduce((s, r) => s + quotaVenditoreDovuta(r), 0);
+
+  it("chi non verra' o ha receduto non porta nessuna quota, nemmeno con l'acconto perso", () => {
+    for (const r of [
+      maria({ stato: "ritirata", ritiro_acconto: "perso", quota_venditore: 80 }),
+      maria({ stato: "ritirata", ritiro_acconto: "tenuto", quota_venditore: 80 }),
+      maria({ stato: "recesso", quota_venditore: 80 }),
+    ]) expect(quotaVenditoreDovuta(r)).toBe(0);
+    expect(quote(iscrittiPerIlConto([maria({ stato: "ritirata", ritiro_acconto: "perso", quota_venditore: 80 })], PRIMA))).toBe(0);
+  });
+
+  it("chi e' spostata porta la quota intera sul corso nuovo, niente su quello di prima", () => {
+    const spostata = maria({ corso_data_id: DOPO, quota_venditore: 80, acconto_trattenuto: 150, acconto_trattenuto_corso_data_id: PRIMA });
+    expect(quote(iscrittiPerIlConto([spostata], PRIMA))).toBe(0);
+    expect(quote(iscrittiPerIlConto([spostata], DOPO))).toBe(80);
+  });
+
+  it("chi frequenta la porta com'e'", () => {
+    expect(quotaVenditoreDovuta(maria({ quota_venditore: 80 }))).toBe(80);
+  });
+
+  it("nessun punto di App.jsx somma le quote a mano", () => {
+    const app = fs.readFileSync(path.resolve(__dirname, "../src/App.jsx"), "utf8");
+    expect(app).not.toMatch(/\+ \((i|iscritto)\.quota_venditore \|\| 0\)/);
+    expect(app).not.toMatch(/\+= iscritto\.quota_venditore/);
+    expect(app).not.toMatch(/const quota = i\.quota_venditore \|\| 0/);
   });
 });
 

@@ -86,7 +86,30 @@ const NIENTE_AL_CORSO = {
   richiede_modelle: false, numero_modelle: 0, tipi_modelle: [], prezzo_speciale_modelle: null,
   dermografo_pagamento: null, dermografo_totale: 0, dermografo_imponibile: 0,
   materiale_prenotato: [],
+  // e la quota del venditore: vedi `quotaVenditoreDovuta` qui sotto
+  quota_venditore: 0,
 };
+
+// LA QUOTA DEL VENDITORE SEGUE IL CORSO CHE SI FA, ovunque sia la persona.
+// Regola fondamentale del titolare (21/12/2026): «la quota del venditore da
+// pagare segue l'incasso del corso, ovunque sia la persona. Non c'e' una
+// quota di venditore da pagare se non viene fatto un corso. Ad ogni
+// annullamento la quota del venditore viene persa. Ad ogni spostamento la
+// quota del venditore va sul corso in cui si e' spostata la persona».
+//
+// Quindi: chi non verra' (anche con l'acconto perso, anche se non si e'
+// presentata) e chi ha receduto non portano nessuna quota; chi e' stata
+// spostata la porta INTERA sulla classe nuova, che e' gia' il suo
+// `corso_data_id` — la parte di acconto rimasta al corso di prima non si
+// porta dietro nessuna quota (le righe `_solo_conto` valgono zero).
+// Tutti i punti che sommano quote passano da qui: una seconda regola
+// scritta altrove farebbe pagare una quota a qualcuno che non ha venduto
+// niente.
+export function quotaVenditoreDovuta(i) {
+  if (!i || i._solo_conto) return 0;
+  if (i.stato === "ritirata" || i.stato === "recesso") return 0;
+  return Number(i.quota_venditore) || 0;
+}
 
 // LE SCHEDE COME LE VEDE IL CONTO DI UNA CLASSE.
 //

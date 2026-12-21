@@ -12195,8 +12195,21 @@ corregge anche un guasto latente: il vincolo su `iscritti.stato` **non
 ammetteva `recesso`**, quindi `recesso_registra` sarebbe fallita al primo
 recesso vero. Provata in transazione annullata. **Il rimborso vero resta a
 mano** (bonifico e spesa in prima nota): la scheda dice solo che è da fare
-e quando è stato fatto. **La quota venditore** di chi si ritira non è stata
-toccata: va deciso. Prove in `prove/allieve-che-non-vengono.test.jsx` (19).
+e quando è stato fatto. Prove in `prove/allieve-che-non-vengono.test.jsx` (23).
+
+**LA QUOTA DEL VENDITORE SEGUE IL CORSO CHE SI FA — regola fondamentale del
+titolare** (21/12/2026): «la quota del venditore da pagare segue l'incasso
+del corso, ovunque sia la persona. Non c'è una quota di venditore da pagare
+se non viene fatto un corso». Ad ogni annullamento (ritirata, anche con
+acconto perso o non presentata, e recesso) la quota è **persa**; ad ogni
+spostamento va **intera** sul corso di destinazione, e la parte di acconto
+rimasta al corso di prima non si porta dietro niente. La regola è
+`quotaVenditoreDovuta` in `ritiro.js`, e **tutti** i punti che sommano quote
+passano da lì (costo della classe, scadenziario, dashboard venditori,
+commissioni sui corsi, prima nota): una guardia impedisce di tornare a
+sommare `quota_venditore` a mano. Il valore scritto sulla scheda non si
+tocca — è quello che la venditrice ha visto chiudendo — vale zero finché la
+persona non frequenta.
 
 ## 5. Comandi
 
