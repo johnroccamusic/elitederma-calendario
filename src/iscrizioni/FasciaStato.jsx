@@ -140,11 +140,11 @@ export default function FasciaStato({ stato, compatto = false, larghezzaMax = 33
   // sembrerebbe appena nata, con tutto ancora da fare. Dice invece
   // quello che e' successo, con lo stesso vestito degli altri stati —
   // la pasticca, i suoi colori — e si vede scorrendo l'elenco.
-  if (attuale === "recesso") {
-    const s = STATI.recesso;
+  if (attuale === "recesso" || attuale === "ritirata") {
+    const s = STATI[attuale];
     return (
       <span
-        title="L'allieva ha esercitato il diritto di recesso"
+        title={attuale === "recesso" ? "L'allieva ha esercitato il diritto di recesso" : "L'allieva non verrà al corso: vedi la scheda"}
         style={{
           ...fontBody, display: "inline-flex", alignItems: "center", gap: 6,
           background: s.sfondo, color: s.colore, border: `1px solid ${s.colore}33`,

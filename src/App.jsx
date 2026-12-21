@@ -121,6 +121,9 @@ import { cercaProdottiPerTesto } from "./pos/prezzo-al-banco.js";
 import { cercaLocandinePerTesto } from "./regole/locandina-corso.js";
 import { periodoFiera, oggiRoma } from "./eventi/fiera-iscrizioni.js";
 import { statoDi, aggiornaStatoDopoAcconto, iscrittiAttiviDi, copiaInAttesa, quandoEArrivatoIlModulo } from "./iscrizioni/stato.js";
+import { iscrittiDaPreparare, iscrittiPerIlConto, kitDiChiNonViene, spostamentiDaClasse, eRitirata } from "./iscrizioni/ritiro.js";
+import AvvisoKitChiNonViene from "./iscrizioni/AvvisoKitChiNonViene.jsx";
+import PannelloRitiro from "./iscrizioni/PannelloRitiro.jsx";
 import { inviaModulo, linkModulo } from "./iscrizioni/invio.js";
 import { INDIRIZZO_APP } from "./indirizzo.js";
 import FasciaStato from "./iscrizioni/FasciaStato.jsx";
@@ -7240,6 +7243,9 @@ export function materialeRisultaPagato(i) {
 // di ordini non pagati dentro il fatturato: quando una somma vive in
 // otto copie, il giorno che le si aggiunge una voce se ne aggiorna sei.
 export function daIncassareAlCorsoDi(i) {
+  // chi non verra' (o ha receduto) in aula non paga niente: la master non
+  // deve esigere un saldo da una persona che non c'e' (21/12/2026)
+  if (i?.stato === "ritirata" || i?.stato === "recesso") return 0;
   return round2((Number(i?.saldo_totale) || 0) + modelleTotaleDi(i)
     + dermografoDaIncassareDi(i) + materialeDaIncassareDi(i));
 }
@@ -13956,7 +13962,8 @@ function etichettaIntervalloGiorni(dataInizio, dataFine) {
 // — o ne viene messo uno di troppo.
 function conteggioKitEdizione(iscrittiEdizione) {
   const conteggio = {};
-  (iscrittiEdizione || []).forEach((i) => {
+  // chi non verra' non riceve il kit in aula (21/12/2026)
+  (iscrittiEdizione || []).filter((i) => !eRitirata(i) && i.stato !== "recesso").forEach((i) => {
     if (!i.pacchetto_kit) return;
     const modello = dermografoAcquistato(i);
     const suffisso = !modello ? ""
@@ -14252,7 +14259,7 @@ function CardDataMaster({ corsoData, corso, loc, hotelAssociato, iscrittiEdizion
           una lineetta dorata a lato; qui sono due cifre grosse, che e'
           quello che se ne fa chi apre la scheda. */}
       <div style={{ display: "flex", alignItems: isMobile ? "flex-start" : "center", gap: isMobile ? 10 : 22, padding: spaziatura, flexWrap: "nowrap" }}>
-        <NumeroSchedaMaster Icona={IconaGruppoTeam} numero={iscrittiEdizione.length} etichetta="Allievi totali" isMobile={isMobile} />
+        <NumeroSchedaMaster Icona={IconaGruppoTeam} numero={iscrittiEdizione.filter((i) => !eRitirata(i) && i.stato !== "recesso").length} etichetta="Allievi totali" isMobile={isMobile} />
         {/* I kit sono un elenco, non tanti riquadri affiancati: con quattro
             tipi, i riquadri andavano a capo e si sparpagliavano per mezza
             scheda. Una colonna sola, numero a sinistra e nome accanto.
@@ -16483,7 +16490,7 @@ export function contaTaglie(iscrittiEdizione) {
   const per = {};
   let senzaTaglia = 0;
   let senzaDivisa = 0;
-  (iscrittiEdizione || []).forEach((i) => {
+  iscrittiDaPreparare(iscrittiEdizione).forEach((i) => {
     const t = (i.taglia_divisa || "").trim();
     if (!t) { senzaTaglia += 1; return; }
     if (t.toUpperCase() === "NO DIVISA") { senzaDivisa += 1; return; }
@@ -16540,7 +16547,7 @@ function quantitaInviataPerProdotto(corsoData, corso, kitDefinizioni, corsiKitPr
   });
   // «1 ogni N allievi» si conta sugli allievi di questa classe, come in
   // logistica: due conti diversi direbbero due quantita' spedite
-  const allieviClasse = (iscritti || []).filter((i) => i.corso_data_id === corsoData.id).length;
+  const allieviClasse = iscrittiDaPreparare((iscritti || []).filter((i) => i.corso_data_id === corsoData.id)).length;
   (corsiKitProdotti || []).filter((r) => r.tipo === "accessorio" && !r.kit_id && r.corso_id === (corso?.id || null)).forEach((r) => {
     mappa[r.prodotto_id] = (mappa[r.prodotto_id] || 0) + quantitaAccessorio(r, allieviClasse);
   });
@@ -32129,7 +32136,7 @@ function PannelloRiepilogoAmministrativo({
   // incassato non dipende dalle righe di costo, quindi lo si legge prima
   // di decidere qualunque cosa
   const cashRegistratoClasse = round2(speseClasse.filter(spesaUscitaDallaBusta).reduce((somma, x) => somma + (x.importo_pagato_cash || 0), 0));
-  const contantiIncassatiClasse = contiRiepilogoClasse({ incassiExtra, listaIscritti, venditeAlCorso, speseClasse, costiExtra, righeSpeseTutte: [], totaleSpeseAutomaticheClasse }).contanti;
+  const contantiIncassatiClasse = contiRiepilogoClasse({ incassiExtra, listaIscritti: iscrittiPerIlConto(iscritti, corsoData.id), venditeAlCorso, speseClasse, costiExtra, righeSpeseTutte: [], totaleSpeseAutomaticheClasse }).contanti;
   // La passeggiata: riga per riga nell'ordine della tabella, i venditori
   // uno per uno al posto della loro riga totale. Ogni quota in contanti
   // non ancora pagata e non rinviata a mano prende dalla busta se ci sta;
@@ -32356,7 +32363,9 @@ function PannelloRiepilogoAmministrativo({
     corsoData, (corsi || []).find((c) => c.id === corsoData?.corso_id) || null,
     kitDefinizioni, corsiKitProdotti, logisticaKitEdizioni, iscritti, prodottiShop);
   const contiClasse = contiRiepilogoClasse({
-    incassiExtra, listaIscritti, venditeAlCorso,
+    // i soldi di QUESTA classe: chi non verra' porta solo l'acconto perso,
+    // chi e' stata spostata lascia qui la parte trattenuta (vedi ritiro.js)
+    incassiExtra, listaIscritti: iscrittiPerIlConto(iscritti, corsoData.id), venditeAlCorso,
     speseClasse, costiExtra, righeSpeseTutte, totaleSpeseAutomaticheClasse,
     costoKitClasse: kitDellaClasse.netto,
   });
@@ -36151,7 +36160,10 @@ export function SchedaData({ ruoloUtente, venditoreLoggato = null, chiOpera = ""
   async function elimina(id) {
     const chi = iscritti.find((x) => x.id === id);
     const nome = chi ? `${chi.nome || ""} ${chi.cognome || ""}`.trim().toUpperCase() : "";
-    if (!window.confirm(`Sei sicuro di voler cancellare in modo definitivo l'allievo${nome ? ` ${nome}` : ""}? Spariscono anche tutti i suoi dati di pagamento, e non si torna indietro.`)) return;
+    // cancellare e' per una scheda fatta per sbaglio. Chi non verra' o va
+    // spostata ha un tasto suo nella scheda (21/12/2026): cancellandola,
+    // l'acconto che ha pagato sparirebbe dai conti del corso
+    if (!window.confirm(`Sei sicuro di voler cancellare in modo definitivo l'allievo${nome ? ` ${nome}` : ""}? Spariscono anche tutti i suoi dati di pagamento, e non si torna indietro.\n\nSe l'allieva non verrà al corso o va spostata, NON cancellarla: apri la sua scheda e usa «L'allieva non verrà o va spostata», così l'acconto resta nei conti e la logistica sa del kit.`)) return;
     const { error } = await supabase.from("iscritti").delete().eq("id", id);
     if (error) { setMsg("Errore: " + testoErrore(error)); return; }
     ricarica(["iscritti"]);
@@ -36429,9 +36441,21 @@ export function SchedaData({ ruoloUtente, venditoreLoggato = null, chiOpera = ""
     if (!window.confirm(`Spostare ${iscritto.nome.toUpperCase()} ${iscritto.cognome.toUpperCase()} su ${corsoTarget?.nome || "?"} · ${locTarget?.nome || "?"} · ${etichetta}?`)) return;
     const { error } = await supabase.from("iscritti").update({ corso_data_id: cdTarget.id }).eq("id", iscritto.id);
     if (error) { setMsg("Errore: " + testoErrore(error)); return; }
+    // anche da qui lo spostamento resta scritto (21/12/2026): la master e
+    // la logistica del corso di prima devono sapere che quella persona non
+    // c'e' piu', e se il pacco era gia' partito che il suo kit rientra.
+    // L'acconto passa tutto: per lasciarne una parte qui si usa il tasto
+    // nella scheda, «L'allieva non verra' o va spostata».
+    const statoPacco = (logisticaKitEdizioni || []).find((e) => e.corso_data_id === corsoData.id) || null;
+    const sedeCentrale = !!(location || []).find((l) => l.id === corsoData.location_id)?.sede_centrale;
+    const kitSpedito = sedeCentrale ? !!statoPacco?.allestito_ts : (statoPacco?.fase === "consegna_verificata" || statoPacco?.fase === FASE_LOGISTICA_COMPLETATA);
+    const { error: erroreStorico } = await supabase.from("iscritti_spostamenti").insert({
+      iscritto_id: iscritto.id, da_corso_data_id: corsoData.id, a_corso_data_id: cdTarget.id,
+      kit_spedito: kitSpedito, spostata_da: chiOpera || null,
+    });
     setSpostaIscrittoId(null);
-    setMsg("Iscritto spostato.");
-    ricarica(["iscritti"]);
+    setMsg(erroreStorico ? `Iscritto spostato, ma non sono riuscito a scriverlo nello storico: ${testoErrore(erroreStorico)}` : "Iscritto spostato.");
+    ricarica(["iscritti", "iscritti_spostamenti"]);
   }
 
   const msgErrore = msg && (msg.startsWith("Errore") || msg.startsWith("Impossibile salvare")) ? msg : null;
@@ -37055,6 +37079,35 @@ export function SchedaData({ ruoloUtente, venditoreLoggato = null, chiOpera = ""
             che c'e' sotto — pagamenti, kit, modelle — va letto sapendo
             questo. Il riquadro non compare se non c'e' un recesso. */}
         {modificandoId && <RiquadroRecesso iscrittoId={modificandoId} onCambiato={() => ricarica(["iscritti"])} />}
+
+        {/* «L'ALLIEVA NON VERRA' O VA SPOSTATA» (21/12/2026): sta in cima
+            per la stessa ragione del recesso — tutto quello che c'e' sotto
+            va letto sapendolo. Chi ha la scheda in sola lettura non lo
+            vede: e' un gesto che cambia soldi e pacchi. */}
+        {modificandoId && !soloLettura && (() => {
+          const chi = (iscritti || []).find((x) => x.id === modificandoId);
+          if (!chi || chi.stato === "recesso") return null;
+          return (
+            <PannelloRitiro
+              iscritto={chi}
+              corsoData={corsoData}
+              statoLogistica={(logisticaKitEdizioni || []).find((e) => e.corso_data_id === corsoData.id) || null}
+              sedeCentrale={!!(location || []).find((l) => l.id === corsoData.location_id)?.sede_centrale}
+              chiOpera={chiOpera}
+              etichettaClasse={(cd) => {
+                const c = (corsi || []).find((x) => x.id === cd?.corso_id);
+                const l = (location || []).find((x) => x.id === cd?.location_id);
+                const date = cd?.data_inizio === cd?.data_fine ? fmtData(cd?.data_inizio) : `${fmtData(cd?.data_inizio)} → ${fmtData(cd?.data_fine)}`;
+                return `${c?.nome || "?"} · ${l?.nome || "?"} · ${date}`;
+              }}
+              renderSelettore={(scegli) => (
+                <SelettoreSpostamento corsi={corsi} location={location} corsiDate={corsiDate} iscritti={iscritti}
+                  corsoDataEscluso={corsoData.id} onScegli={(cd) => scegli(cd)} />
+              )}
+              onFatto={() => { ricarica(["iscritti", "iscritti_spostamenti"]); setMsg("Fatto: la scheda è aggiornata."); }}
+            />
+          );
+        })()}
 
         {/* La fotografia di com'era la scheda quando il venditore l'ha
             compilata. Sta in cima perche' e' la prima domanda che ci si fa
@@ -39293,7 +39346,16 @@ export function VistaMaster({ param, onEsci = null }) {
     );
   }
 
-  const { cd, corso, loc, iscritti } = dati;
+  const { cd, corso, loc } = dati;
+  // CHI NON VERRA' E CHI E' STATA SPOSTATA (21/12/2026, chiesto dal
+  // titolare: «le master devono vedere nella lista che quella tizia e'
+  // stata spostata, non calcolarla negli incassi, e deve esserci gia'
+  // segnato che quello e' un kit da riconsegnare»). Stanno in fondo, in
+  // una sezione loro, senza la fascia dell'incasso: non c'e' niente da
+  // incassare da chi non c'e'.
+  const assente = (i) => i.stato === "ritirata" || i.stato === "recesso" || i.stato === "spostata";
+  const iscritti = (dati.iscritti || []).filter((i) => !assente(i));
+  const assenti = (dati.iscritti || []).filter(assente);
 
   return (
     <div style={{ ...fontBody, background: BG, minHeight: "100vh" }}>
@@ -39414,6 +39476,40 @@ export function VistaMaster({ param, onEsci = null }) {
             </div>
           );
         })}
+
+        {assenti.length > 0 && (
+          <div data-non-verranno style={{ marginTop: 22 }}>
+            <div style={{ ...fontBody, fontSize: 13, fontWeight: 800, color: "#B3261E", textTransform: "uppercase", letterSpacing: 0.6, marginBottom: 8 }}>
+              Non verranno al corso
+            </div>
+            {assenti.map((i) => {
+              const spostata = i.stato === "spostata";
+              const dove = spostata && i.spostata_a_inizio
+                ? `${i.spostata_a_inizio === i.spostata_a_fine || !i.spostata_a_fine ? fmtData(i.spostata_a_inizio) : `${fmtData(i.spostata_a_inizio)} → ${fmtData(i.spostata_a_fine)}`}${i.spostata_a_citta ? ` a ${i.spostata_a_citta}` : ""}`
+                : "";
+              return (
+                <div key={`${i.stato}-${i.id}`} data-assente={i.id} style={{ background: "#fff", border: "1px solid #B3261E44", borderRadius: 16, padding: 12, marginBottom: 10 }}>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+                    <span style={{ ...fontBody, fontSize: 20, fontWeight: 700, color: NAVY, textDecoration: "line-through", textDecorationColor: "#B3261E88" }}>
+                      {String(i.nome || "").toUpperCase()} {String(i.cognome || "").toUpperCase()}
+                    </span>
+                    <span style={{ ...fontBody, fontSize: 12, fontWeight: 800, color: "#B3261E", background: "#FBE9E7", borderRadius: 999, padding: "3px 10px" }}>
+                      {spostata ? "SPOSTATA" : i.stato === "recesso" ? "RECESSO" : "NON VERRÀ"}
+                    </span>
+                  </div>
+                  <div style={{ ...fontBody, fontSize: 13, color: NAVY, marginTop: 6, lineHeight: 1.4 }}>
+                    {spostata ? `Spostata al corso del ${dove || "—"}.` : "Non verrà a questo corso."} Non c'è niente da incassare.
+                  </div>
+                  {i.pacchetto_kit && i.ritiro_kit_spedito && (
+                    <div style={{ ...fontBody, fontSize: 13, fontWeight: 700, color: "#B45309", background: "#FEF3E2", borderRadius: 10, padding: "7px 10px", marginTop: 8 }}>
+                      Il suo kit ({i.pacchetto_kit}) è nel pacco: va riconsegnato intero, non va usato.
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         <div style={{ fontSize: 11, color: MUTED, marginTop: 20, textAlign: "center" }}>
           Pagina di sola lettura — Elitederma Academy
@@ -39695,7 +39791,7 @@ function PaginaProssimeContabilita({
           calcolaRigheSpeseCorso(cd, { iscritti, corsiDateDocenti, master, masterCorsi, assistente, assistenteCorsi, leva, location, hotel, quoteVenditoriSplit, locationPrezzi }, {});
         const conti = contiRiepilogoClasse({
           incassiExtra: Array.isArray(cd.incassi_extra) ? cd.incassi_extra : [],
-          listaIscritti,
+          listaIscritti: iscrittiPerIlConto(iscritti, cd.id),
           venditeAlCorso: venditeDellaPrimaBusta(venditeShop, cd),
           speseClasse: speseDellaPrimaBusta(spese, cd.id),
           costiExtra: Array.isArray(cd.costi_extra) ? cd.costi_extra : [],
@@ -52006,7 +52102,7 @@ function contanteDaDepositare({ cd, iscritti, venditeShop, spese }) {
   if (bustaChiusa(cd)) return round2(Number(cd.busta_importo) || 0);
   const conti = contiRiepilogoClasse({
     incassiExtra: Array.isArray(cd.incassi_extra) ? cd.incassi_extra : [],
-    listaIscritti: (iscritti || []).filter((i) => i.corso_data_id === cd.id),
+    listaIscritti: iscrittiPerIlConto(iscritti, cd.id),
     venditeAlCorso: venditeDellaPrimaBusta(venditeShop, cd),
     speseClasse: speseDellaPrimaBusta(spese, cd.id),
   });
@@ -52505,7 +52601,7 @@ function contabilitaDaApprovare({ corsiDate, iscritti, corsiDateDocenti, master,
     );
     const conti = contiRiepilogoClasse({
       incassiExtra: Array.isArray(cd.incassi_extra) ? cd.incassi_extra : [],
-      listaIscritti,
+      listaIscritti: iscrittiPerIlConto(iscritti, cd.id),
       venditeAlCorso: venditeDellaPrimaBusta(venditeShop, cd),
       speseClasse: speseDellaPrimaBusta(spese, cd.id),
       costiExtra: Array.isArray(cd.costi_extra) ? cd.costi_extra : [],
@@ -84527,7 +84623,7 @@ function prodottoDermografo(prodottiShop, modello) {
 // pacco, quindi non va preparato né scaricato dal magazzino
 function dermografiRichiestiEdizione(iscrittiEdizione) {
   const conteggio = {};
-  (iscrittiEdizione || []).forEach((i) => {
+  iscrittiDaPreparare(iscrittiEdizione).forEach((i) => {
     const modello = dermografoAcquistato(i);
     if (!modello) return;
     if (i.dermografo_consegna === "casa") return;
@@ -84551,7 +84647,7 @@ function dermografiRichiestiEdizione(iscrittiEdizione) {
 function materialePrenotatoEdizione(iscrittiEdizione) {
   const conteggio = {};
   const senzaProdotto = [];
-  (iscrittiEdizione || []).forEach((i) => {
+  iscrittiDaPreparare(iscrittiEdizione).forEach((i) => {
     righeMaterialeDi(i).forEach((r) => {
       const q = Number(r.quantita) || 0;
       if (q <= 0) return;
@@ -84607,7 +84703,7 @@ function componiSpedizione({ stato, iscrittiEdizione, kitDefinizioni, corsoId, c
   // fatto (vedi accessoriDaElencare). E la quantita' e' quella per QUESTA
   // classe: con «1 ogni 4 allievi» cresce con gli iscritti (vedi
   // quantitaAccessorio), con lo stesso conto che si legge nella scheda.
-  accessoriDaElencare({ corsiKitProdotti, corsoId, accessoriQuantita: quantitaScritte, dataInizio, oggi: oggiStr, allievi: (iscrittiEdizione || []).length })
+  accessoriDaElencare({ corsiKitProdotti, corsoId, accessoriQuantita: quantitaScritte, dataInizio, oggi: oggiStr, allievi: iscrittiDaPreparare(iscrittiEdizione).length })
     .forEach((r) => {
       if (quantitaScritte[`accessorio::${r.prodotto_id}`] != null) return;
       const q = Number(r.quantita) || 0;
@@ -84652,7 +84748,8 @@ function componiSpedizione({ stato, iscrittiEdizione, kitDefinizioni, corsoId, c
 // lista si aggiorna da sola, senza dover andare a correggerla
 function kitRichiestiEdizione(iscrittiEdizione, kitDefinizioni, corsoId) {
   const conteggio = {};
-  (iscrittiEdizione || []).forEach((i) => {
+  // chi non verra' non ha un kit da preparare (vedi iscrittiDaPreparare)
+  iscrittiDaPreparare(iscrittiEdizione).forEach((i) => {
     if (!i.pacchetto_kit) return;
     const kit = kitDefinizioni.find((k) => k.corso_id === corsoId && k.nome === i.pacchetto_kit);
     if (kit) conteggio[kit.id] = (conteggio[kit.id] || 0) + 1;
@@ -84897,7 +84994,7 @@ function LineaFasi({ tappe, indietro = null }) {
 }
 
 
-function RigaCorsoLogistica({ corsoData, corso, loc, iscrittiEdizione, faseCorrente, selezionato, agganciato = false, onSeleziona, puoForzare = false, onCambiaFase, onTornaIndietroFase, gestioneRientroAttiva, faseRientroCorrente, onToggleGestioneRientro, onCambiaFaseRientro, onTornaIndietroFaseRientro, allestitoTs, inventarioTs, preparatoTs, inLavorazione, avanzamento = null, onAllestisci, onPrepara, onApriInventarioSede, onAnnullaInventario, mancanti = [] }) {
+function RigaCorsoLogistica({ corsoData, corso, loc, iscrittiEdizione, avvisoKit = null, faseCorrente, selezionato, agganciato = false, onSeleziona, puoForzare = false, onCambiaFase, onTornaIndietroFase, gestioneRientroAttiva, faseRientroCorrente, onToggleGestioneRientro, onCambiaFaseRientro, onTornaIndietroFaseRientro, allestitoTs, inventarioTs, preparatoTs, inLavorazione, avanzamento = null, onAllestisci, onPrepara, onApriInventarioSede, onAnnullaInventario, mancanti = [] }) {
   const [gg, mm] = (corsoData.data_inizio || "").split("-").slice(1).reverse();
   // FINCHE' MANCA QUALCOSA IL PACCO NON SI DICHIARA PREPARATO
   // (15/11/2026). Vale solo sul primo gesto — quello che dice «dentro
@@ -84922,7 +85019,8 @@ function RigaCorsoLogistica({ corsoData, corso, loc, iscrittiEdizione, faseCorre
   const speditoCompletamente = completata;
   // solo il totale qui (il dettaglio per tipo di kit resta nel
   // pannello "Preparazione kit" a destra, nella sezione «Kit didattici»)
-  const kitTotali = iscrittiEdizione.filter((i) => i.pacchetto_kit).length;
+  // chi non verra' esce dal conto (vedi iscrittiDaPreparare)
+  const kitTotali = iscrittiDaPreparare(iscrittiEdizione).filter((i) => i.pacchetto_kit).length;
   return (
     <div
       data-riga-corso={corsoData.id}
@@ -84997,6 +85095,15 @@ function RigaCorsoLogistica({ corsoData, corso, loc, iscrittiEdizione, faseCorre
           <IconaChevronDestra size={17} color={GRAFITE} />
         </button>
       </div>
+      {/* chi non verra' piu': il kit che non parte, o quello che deve
+          rientrare (21/12/2026) — sulla riga, dove Raf guarda */}
+      <AvvisoKitChiNonViene
+        avviso={avvisoKit}
+        compatto
+        preparato={inSede ? !!preparatoTs : faseCorrente !== "da_preparare"}
+        partito={inSede ? !!allestitoTs : (faseCorrente === "consegna_verificata" || completata)}
+        rientroChiuso={faseRientroCorrente === FASE_LOGISTICA_COMPLETATA}
+      />
       {/* LA LINEA DELLE FASI: un pallino per tappa, distanziati uguali.
           Vedi TappaFase per il perche' del verde e del rosso. */}
       <div style={{ marginTop: 12 }}>
@@ -85875,7 +85982,7 @@ function IconaMagliettaContorno({ size = 24, color = NAVY }) {
   );
 }
 
-function PannelloPreparazioneKit({ agganciato = false, corsoData, corso, loc, statoEdizione, kitDefinizioni, corsiKitProdotti, prodottiShop, prodottiImmagini = [], categorieProdotti = [], prodottiCategorie = [], inventarioSede, prodottiApertiMagazzino, iscrittiEdizione, nomeUtente, onSalvaCampi, onAggiornaPacco, onCambiaTagliaIscritto, soloLettura = false, motivoSoloLettura = "" }) {
+function PannelloPreparazioneKit({ agganciato = false, corsoData, corso, loc, avvisoKit = null, statoEdizione, kitDefinizioni, corsiKitProdotti, prodottiShop, prodottiImmagini = [], categorieProdotti = [], prodottiCategorie = [], inventarioSede, prodottiApertiMagazzino, iscrittiEdizione, nomeUtente, onSalvaCampi, onAggiornaPacco, onCambiaTagliaIscritto, soloLettura = false, motivoSoloLettura = "" }) {
   const oggiStr = dataOggiStr();
   // stessa intestazione della cella a cui questo pannello si riferisce,
   // vedi RigaCorsoLogistica: la tessera della data e' la stessa
@@ -86106,7 +86213,7 @@ function PannelloPreparazioneKit({ agganciato = false, corsoData, corso, loc, st
     accessoriQuantita: statoEdizione.accessori_quantita,
     dataInizio: corsoData?.data_inizio,
     oggi: oggiStr,
-    allievi: iscrittiEdizione.length,
+    allievi: iscrittiDaPreparare(iscrittiEdizione).length,
   })
     .map((r) => ({ ...r, chiave: `accessorio::${r.prodotto_id}` }))
     .sort((a, b) => perNomeProdotto(a.prodotto_id, b.prodotto_id));
@@ -86260,9 +86367,19 @@ function PannelloPreparazioneKit({ agganciato = false, corsoData, corso, loc, st
           nella sezione prepara, dopo che hai messo da parte tutti i
           materiali»): comporre le buste e' il gesto DOPO la raccolta, e
           un tasto che lo offre prima invita a cominciare dalla fine. */}
+      {/* chi non verra' piu' (21/12/2026): prima dei conti, perche' li
+          cambia — quel kit non e' nel numero qui sotto */}
+      <div style={{ marginBottom: 10 }}>
+        <AvvisoKitChiNonViene
+          avviso={avvisoKit}
+          preparato={loc?.sede_centrale ? !!statoEdizione?.materiale_preparato_ts : (statoEdizione?.fase || "da_preparare") !== "da_preparare"}
+          partito={loc?.sede_centrale ? !!statoEdizione?.allestito_ts : (statoEdizione?.fase === "consegna_verificata" || statoEdizione?.fase === FASE_LOGISTICA_COMPLETATA)}
+          rientroChiuso={statoEdizione?.fase_rientro === FASE_LOGISTICA_COMPLETATA}
+        />
+      </div>
       <div style={{ display: "flex", alignItems: "stretch", gap: 12, flexWrap: "wrap", marginBottom: 18 }}>
         <div style={{ display: "flex", alignItems: "stretch", gap: 14, flexWrap: "wrap", flex: "1 1 280px", minWidth: 0, background: "#F4F1E9", border: `1px solid ${CREAM_BORDER}`, borderRadius: 16, padding: "12px 14px" }}>
-          <TesseraConto icona={<IconaTrePersoneAccento size={26} color={NAVY} />} etichetta="Allievi iscritti" numero={iscrittiEdizione.length} />
+          <TesseraConto icona={<IconaTrePersoneAccento size={26} color={NAVY} />} etichetta="Allievi iscritti" numero={iscrittiDaPreparare(iscrittiEdizione).length} />
           <div aria-hidden style={{ width: 2, alignSelf: "stretch", background: GOLD, opacity: 0.55, borderRadius: 2, flexShrink: 0 }} />
           <TesseraConto icona={<IconaScatolaErp size={26} color={NAVY} />} etichetta="Kit da preparare" numero={kitDaPreparare} />
         </div>
@@ -86776,7 +86893,7 @@ function PannelloPreparazioneKit({ agganciato = false, corsoData, corso, loc, st
 // fasi di spedizione a sinistra, preparazione kit dell'edizione scelta a
 // destra — lo stato di ogni edizione (logistica_kit_edizioni) è creato al
 // volo al primo utilizzo (nessuna riga finché non si tocca qualcosa)
-function PaginaLogisticaProdotti({ corsi, location, corsiDate, iscritti, corsiKitProdotti, kitDefinizioni, logisticaKitEdizioni, prodottiShop, prodottiImmagini = [], categorieProdotti = [], prodottiCategorie = [], bundleComponenti, inventarioSede, prodottiApertiMagazzino, utenteLoggato, ruoloUtente, onApriMagazziniLocali, onBack, ricarica, titolo = "Logistica prodotti" }) {
+function PaginaLogisticaProdotti({ corsi, location, corsiDate, iscritti, iscrittiSpostamenti = [], corsiKitProdotti, kitDefinizioni, logisticaKitEdizioni, prodottiShop, prodottiImmagini = [], categorieProdotti = [], prodottiCategorie = [], bundleComponenti, inventarioSede, prodottiApertiMagazzino, utenteLoggato, ruoloUtente, onApriMagazziniLocali, onBack, ricarica, titolo = "Logistica prodotti" }) {
   // Chi programma non viene mai chiuso fuori. Le fasi servono a impedire
   // che qualcuno cambi per distrazione una scatola gia' partita, non a
   // impedire di rimediare a un errore: quando il dato in app e la realta'
@@ -87594,6 +87711,7 @@ function PaginaLogisticaProdotti({ corsi, location, corsiDate, iscritti, corsiKi
                 corso={corsoById[cd.corso_id]}
                 loc={locById[cd.location_id]}
                 iscrittiEdizione={iscritti.filter((i) => i.corso_data_id === cd.id)}
+                avvisoKit={kitDiChiNonViene(iscritti.filter((i) => i.corso_data_id === cd.id), spostamentiDaClasse(iscrittiSpostamenti, iscritti, cd.id))}
                 faseCorrente={statoDi(cd.id).fase}
                 puoForzare={puoForzare}
                 selezionato={edizioneSel?.id === cd.id}
@@ -87684,6 +87802,7 @@ function PaginaLogisticaProdotti({ corsi, location, corsiDate, iscritti, corsiKi
                 inventarioSede={inventarioSede}
                 prodottiApertiMagazzino={prodottiApertiMagazzino}
                 iscrittiEdizione={iscritti.filter((i) => i.corso_data_id === edizioneSel.id)}
+                avvisoKit={kitDiChiNonViene(iscritti.filter((i) => i.corso_data_id === edizioneSel.id), spostamentiDaClasse(iscrittiSpostamenti, iscritti, edizioneSel.id))}
                 onSalvaCampi={(campi) => salvaCampiEdizione(edizioneSel.id, campi)}
                 onAggiornaPacco={async () => {
                   if (!(await chiediConferma("Il corso è già allestito: scarico dal magazzino quello che è stato aggiunto dopo e rifaccio la fotografia della spedizione?"))) return;
@@ -92526,6 +92645,10 @@ function Gestionale() {
   const [allieviCrm, setAllieviCrm] = useState([]);
   const [storicoAllievi, setStoricoAllievi] = useState([]);
   const [logisticaKitEdizioni, setLogisticaKitEdizioni] = useState([]);
+  // chi e' stata spostata da una classe a un'altra (21/12/2026): la
+  // logistica del corso di prima deve sapere che quel kit non parte, o
+  // che deve rientrare
+  const [iscrittiSpostamenti, setIscrittiSpostamenti] = useState([]);
   // QUANTI PEZZI SERVONO AI CORSI, prodotto per prodotto: lo stesso conto
   // dell'Advisor (simulaScorte), senza eventi — serve alla scheda
   // materiali di un evento per dire «in stock 20, di cui 4 per i corsi,
@@ -92767,6 +92890,7 @@ function Gestionale() {
     // accessori appena aggiunti a un corso — erano oltre la millesima
     corsi_kit_prodotti: async () => setCorsiKitProdotti(await leggiTutte(() => supabase.from("corsi_kit_prodotti").select("*").order("id"))),
     logistica_kit_edizioni: async () => setLogisticaKitEdizioni((await supabase.from("logistica_kit_edizioni").select("*")).data || []),
+    iscritti_spostamenti: async () => setIscrittiSpostamenti((await supabase.from("iscritti_spostamenti").select("*").order("spostata_il")).data || []),
     kit_definizioni: async () => setKitDefinizioni((await supabase.from("kit_definizioni").select("*").order("nome")).data || []),
     diplomi_modelli: async () => setDiplomiModelli((await supabase.from("diplomi_modelli").select("*")).data || []),
     messaggi_kit: async () => setMessaggiKit((await supabase.from("messaggi_kit").select("*")).data || []),
@@ -93025,7 +93149,7 @@ function Gestionale() {
     compensipremi: [],
     gestionepunti: ["master", "vendite_shop", "prodotti_shop", "punti_master_impostazioni", "regole_referral_automatico", "coupon"],
     avvisilogistica: ["prodotti_shop", "corsi", "corsi_date", "iscritti", "kit_definizioni", "corsi_kit_prodotti", "logistica_kit_edizioni", "eventi", "eventi_materiali"],
-    spedizionicorsi: ["corsi", "location", "corsi_date", "iscritti", "corsi_kit_prodotti", "kit_definizioni", "logistica_kit_edizioni", "prodotti_shop", "prodotti_immagini", "categorie_prodotti", "prodotti_categorie", "inventario_sede", "prodotti_aperti_magazzino", "spedizioni_pos"],
+    spedizionicorsi: ["corsi", "location", "corsi_date", "iscritti", "iscritti_spostamenti", "corsi_kit_prodotti", "kit_definizioni", "logistica_kit_edizioni", "prodotti_shop", "prodotti_immagini", "categorie_prodotti", "prodotti_categorie", "inventario_sede", "prodotti_aperti_magazzino", "spedizioni_pos"],
     ordiniinarrivo: ["vendite_shop", "vendite_simulate", "spedizioni_pos", "corsi", "corsi_date", "location", "iscritti", "sync_shop_esiti"],
     magazzinilocali: ["location", "inventario_sede", "magazzino_locale_consumabili", "prodotti_shop", "costi_sottocategorie"],
     spedizionipos: ["spedizioni_pos", "corsi", "corsi_date", "location", "prodotti_shop"],
@@ -96026,6 +96150,7 @@ function Gestionale() {
       {view === "spedizionicorsi" && (
         <PaginaLogisticaProdotti
           corsi={corsi} location={location} corsiDate={corsiDate} iscritti={iscritti}
+          iscrittiSpostamenti={iscrittiSpostamenti}
           corsiKitProdotti={corsiKitProdotti} kitDefinizioni={kitDefinizioni} logisticaKitEdizioni={logisticaKitEdizioni} prodottiShop={prodottiShop} bundleComponenti={bundleComponenti} inventarioSede={inventarioSede}
           prodottiImmagini={prodottiImmagini}
           categorieProdotti={categorieProdotti} prodottiCategorie={prodottiCategorie}

@@ -12146,6 +12146,58 @@ Migrazione `20261123190000_certificati.sql` (tabella, secchio, policy
 stesse note: il PDF esce senza note né modulo, i testi composti come sul
 foglio, cosa manca, e la cartella montata.
 
+### Chi non viene più al corso, o viene spostata (21/12/2026)
+
+Il titolare: «se cancellano la ragazza dal corso, i soldi dell'acconto si
+devono gestire», «se rimane lì Raf le prepara il pacco», e «le master
+devono vedere che è stata spostata, non calcolarla negli incassi, e deve
+esserci già segnato che è un kit da riconsegnare».
+
+Prima c'erano solo «Sposta» (l'acconto seguiva per intero) e il cestino,
+che **cancellava** la scheda con dentro un acconto incassato. Ora nella
+scheda dell'iscrizione c'è **«L'allieva non verrà o va spostata»**
+(`src/iscrizioni/PannelloRitiro.jsx`), con una tendina «Cosa è successo?»:
+
+| Voce | Acconto |
+|---|---|
+| È stata spostata a un'altra data | passa tutto alla nuova data, oppure una parte resta al corso di prima |
+| Ha annullato prima del corso | perso (resta nella cassa del corso) · tenuto per un prossimo corso · da rimborsare |
+| Non si è presentata | **perso**, senza scelta (deciso dal titolare) |
+
+Le regole stanno in `src/iscrizioni/ritiro.js`, lette da scheda, logistica
+e conto della classe:
+
+- **stato `ritirata`**, un'uscita come `recesso`: libera il posto
+  (`iscrizioneAttiva`), `daIncassareAlCorsoDi` vale zero, `decidiStato` e
+  l'invio del modulo non la disfano. Annullando il ritiro torna
+  `stato_prima_ritiro` (non si ricalcola: le schede vecchie si declasserebbero);
+- **il kit**: `iscrittiDaPreparare` toglie chi non verrà dai conti della
+  logistica (kit, dermografi, materiale, magliette, accessori «1 ogni N»),
+  **tranne se il pacco era già partito** quando si è saputo
+  (`ritiro_kit_spedito`, `iscritti_spostamenti.kit_spedito`): allora il kit
+  è nella scatola e **deve rientrare intero, la master non lo tiene**.
+  Partito = oltre «Pacco da ritirare», in sede centrale = consegnato in aula.
+  Raf lo legge sulla riga del corso e nel pannello (`AvvisoKitChiNonViene`):
+  «non va preparato», «già nella scatola, toglilo», «deve rientrare»;
+- **i soldi**: `iscrittiPerIlConto(iscritti, classe)` è quello che
+  `contiRiepilogoClasse` riceve in **tutti** i punti (una guardia lo
+  pretende). Acconto perso → resta alla classe senza saldo; tenuto o da
+  rimborsare → fuori; spostata con una parte trattenuta → la parte al
+  corso di prima, il resto al nuovo, e la somma torna. Le righe finte
+  portano `_solo_conto` e non vanno mai mostrate come persone;
+- **la master**: `master_vista` porta anche chi non verrà e chi è stata
+  spostata (da `iscritti_spostamenti`), che la pagina mostra in fondo in
+  «Non verranno al corso», senza fascia d'incasso; `master_segna_incassato`
+  e `modelle_vista` non le contano.
+
+Migrazione `20261221100000_allieve_che_non_vengono_o_si_spostano.sql`, che
+corregge anche un guasto latente: il vincolo su `iscritti.stato` **non
+ammetteva `recesso`**, quindi `recesso_registra` sarebbe fallita al primo
+recesso vero. Provata in transazione annullata. **Il rimborso vero resta a
+mano** (bonifico e spesa in prima nota): la scheda dice solo che è da fare
+e quando è stato fatto. **La quota venditore** di chi si ritira non è stata
+toccata: va deciso. Prove in `prove/allieve-che-non-vengono.test.jsx` (19).
+
 ## 5. Comandi
 
 ```bash

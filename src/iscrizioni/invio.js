@@ -186,7 +186,9 @@ export async function inviaModulo({ iscritto, corso, corsoData, loc, chi = "" })
   // LA SCHEDA SI SEGNA SOLO SE LA MAIL E' PARTITA DAVVERO.
   // `modulo_inviato_il` non si sovrascrive a ogni rinvio: resta la prima
   // volta, che e' la data che conta per capire da quanto si aspetta.
-  const patch = { stato: "modulo_inviato" };
+  // un'uscita (recesso, o allieva che non verra') non si disfa mandando
+  // una mail: lo stato resta quello
+  const patch = (iscritto.stato === "ritirata" || iscritto.stato === "recesso") ? {} : { stato: "modulo_inviato" };
   if (!iscritto.modulo_inviato_il) patch.modulo_inviato_il = new Date().toISOString();
   // IL RIMBALZO DI PRIMA SI CANCELLA QUI, e solo qui. Se l'indirizzo e'
   // stato corretto e la mail e' ripartita, la fascia deve tornare a dire

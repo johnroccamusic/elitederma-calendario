@@ -68,6 +68,18 @@ export const STATI = {
     sfondo: "#FBE9E7",
     acceso: true,
   },
+  // UN'ALTRA USCITA (21/12/2026): l'allieva non verra' al corso — ha
+  // annullato o non si e' presentata. Come il recesso sta fuori da
+  // ORDINE e libera il posto; a differenza del recesso non e' un atto
+  // dell'allieva col suo modulo, lo segna l'ufficio dalla scheda (vedi
+  // ritiro.js e PannelloRitiro.jsx).
+  ritirata: {
+    chiave: "ritirata",
+    etichetta: "Non verrà",
+    colore: "#B3261E",
+    sfondo: "#FBE9E7",
+    acceso: true,
+  },
 };
 
 // I DUE COLORI DELLA FASCIA: fatto e da fare.
@@ -178,7 +190,8 @@ export function decidiStato({ recesso, moduloInviato, moduloRicevuto, accontoPag
 // domanda — "questa iscrizione vale ancora?" — e perche' chi conta i
 // posti non debba ricordarsi di scrivere ogni volta la condizione.
 export function iscrizioneAttiva(iscritto) {
-  return statoDi(iscritto) !== "recesso";
+  const s = statoDi(iscritto);
+  return s !== "recesso" && s !== "ritirata";
 }
 
 export function iscrittiAttiviDi(iscritti, corsoDataId) {
@@ -191,6 +204,7 @@ export function iscrittiAttiviDi(iscritti, corsoDataId) {
 export async function segnaModuloRicevuto(iscritto, origine = "manuale") {
   if (!iscritto?.id) return "Iscritto senza identificativo.";
   if (statoDi(iscritto) === "recesso") return "Questa iscrizione è stata recessa.";
+  if (statoDi(iscritto) === "ritirata") return "Questa allieva risulta che non verrà al corso: annulla prima il ritiro dalla scheda.";
   if (origine !== "manuale" && origine !== "online") return `Origine non valida: ${origine}`;
   const stato = decidiStato({
     recesso: false,
@@ -223,7 +237,7 @@ export async function segnaModuloRicevuto(iscritto, origine = "manuale") {
 // data e' una delle vecchie, e non si tocca.
 export async function aggiornaStatoDopoAcconto(iscritto) {
   if (!iscritto?.id) return null;
-  if (statoDi(iscritto) === "recesso") return null;   // vedi decidiStato
+  if (statoDi(iscritto) === "recesso" || statoDi(iscritto) === "ritirata") return null;   // vedi decidiStato
   // anche una scheda col modulo RIAPERTO ha avuto il suo modulo: segnare
   // l'acconto su di lei deve poterla confermare, o la riapertura
   // bloccherebbe la conferma di un'iscrizione gia' pagata
