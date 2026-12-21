@@ -23,7 +23,7 @@
 import { describe, it, expect } from "vitest";
 import React from "react";
 import {
-  contanteDaDepositare, contiRiepilogoClasse, venditeDellaPrimaBusta, depositoMasterDi,
+  contanteDaDepositare, contanteDellaMasterDaDepositare, contiRiepilogoClasse, venditeDellaPrimaBusta, depositoMasterDi,
   CardDataMaster, PannelloRiepilogoAmministrativo, PaginaDashboardMaster,
 } from "../src/App.jsx";
 import { monta, clicca, attendi } from "./aiuto.js";
@@ -71,6 +71,32 @@ describe("il numero è uno: quello che la master legge e quello del Riepilogo", 
   it("niente contanti, niente deposito", () => {
     const soloPos = { ...VENDITA_CASH, metodo_pagamento: "pos" };
     expect(contanteDaDepositare({ cd: CD, iscritti: [], venditeShop: [soloPos], spese: [] })).toBe(0);
+  });
+});
+
+// DOPO «SPEDISCI BUSTA» ALLA MASTER NON RESTA NIENTE DA DEPOSITARE (21/12/2026).
+// Il titolare: «con Spedisci busta Elena spegne il tasto della master. Il
+// tasto della master si riattiva soltanto quando ci sono vendite.»
+describe("a busta chiusa la master deposita solo quello che ha incassato dopo", () => {
+  const chiusa = { ...CD, busta_spedita_il: "2026-11-12", busta_importo: 300, busta_vendite_marcate: true };
+  it("busta spedita e nessuna vendita dopo: zero, il riquadro sparisce", () => {
+    expect(contanteDellaMasterDaDepositare({ cd: chiusa, iscritti: [ISCRITTA], venditeShop: [{ ...VENDITA_CASH, busta_numero: 1 }], spese: [], buste: [] })).toBe(0);
+  });
+  it("una vendita in contanti dopo la chiusura: solo quella cifra", () => {
+    const dopo = { ...VENDITA_CASH, id: "v2", totale: 90 };
+    expect(contanteDellaMasterDaDepositare({ cd: chiusa, iscritti: [ISCRITTA], venditeShop: [{ ...VENDITA_CASH, busta_numero: 1 }, dopo], spese: [], buste: [] })).toBe(90);
+  });
+  it("vale anche per la busta depositata senza viaggiare", () => {
+    const inCassa = { ...CD, busta_depositata_il: "2026-11-12", busta_importo: 300, busta_vendite_marcate: true };
+    expect(contanteDellaMasterDaDepositare({ cd: inCassa, iscritti: [ISCRITTA], venditeShop: [{ ...VENDITA_CASH, busta_numero: 1 }], spese: [], buste: [] })).toBe(0);
+  });
+  it("una contabilita' aggiuntiva gia' chiusa non torna a chiedere niente", () => {
+    const seconda = { ...VENDITA_CASH, id: "v2", totale: 90, busta_numero: 2 };
+    const buste = [{ id: "b2", corso_data_id: "cd1", numero: 2, spedita_il: "2026-11-14" }];
+    expect(contanteDellaMasterDaDepositare({ cd: chiusa, iscritti: [], venditeShop: [{ ...VENDITA_CASH, busta_numero: 1 }, seconda], spese: [], buste })).toBe(0);
+  });
+  it("a busta aperta e' lo stesso numero di prima", () => {
+    expect(contanteDellaMasterDaDepositare({ cd: CD, iscritti: [ISCRITTA], venditeShop: [VENDITA_CASH], spese: [], buste: [] })).toBe(350);
   });
 });
 
@@ -250,13 +276,13 @@ describe("il Riepilogo amministrativo: una riga sua, separata dalla busta", () =
 
 describe("il gesto, con la dashboard della master montata per davvero", () => {
   const CD_APERTA = { ...CD, id: "cd9", data_inizio: fraGiorni(-2), data_fine: fraGiorni(2), master_id: "m1" };
-  const dashboard = (corsiDate) => (
+  const dashboard = (corsiDate, vendite = [{ ...VENDITA_CASH, corso_data_id: "cd9" }]) => (
     <PaginaDashboardMaster
       master={[{ id: "m1", nome: "Chiara" }]} corsi={[{ id: "co1", nome: "PMU" }]}
       location={[{ id: "lo1", nome: "ROMA" }]} corsiDate={corsiDate} hotel={[]}
       iscritti={[{ ...ISCRITTA, corso_data_id: "cd9" }]}
       masterLoggataId="m1" ricarica={async () => {}}
-      venditeShop={[{ ...VENDITA_CASH, corso_data_id: "cd9" }]} prodottiShop={[]}
+      venditeShop={vendite} prodottiShop={[]}
       targetVenditeProdotti={[]} coupon={[]} puntiMasterImpostazioni={{}} regoleReferralAutomatico={{}}
       ruoloUtente="master" utenteLoggato={{ masterId: "m1" }} venditoreLoggato={null}
       assistenti={[]} corsiDateDocenti={[]} onBack={() => {}}
@@ -304,6 +330,27 @@ describe("il gesto, con la dashboard della master montata per davvero", () => {
     await attendi(300);
     expect(p.testo()).toContain("Hai segnalato il deposito il 12/11/2026");
     expect([...p.nodo.querySelectorAll("button")].find((b) => b.textContent.trim() === "Depositato")).toBeFalsy();
+    await p.smonta();
+  });
+
+  it("busta spedita da Elena: alla master il riquadro sparisce", async () => {
+    rispondiCon({ "rest/v1/spese": [], "rest/v1/corsi_date": [], "rest/v1/vendite_shop": [], "rest/v1/corsi_date_buste": [] });
+    const chiusa = { ...CD_APERTA, busta_spedita_il: fraGiorni(-1), busta_importo: 350, busta_vendite_marcate: true };
+    const p = await monta(dashboard([chiusa], [{ ...VENDITA_CASH, corso_data_id: "cd9", busta_numero: 1 }]));
+    await attendi(300);
+    expect(p.testo()).not.toContain("Devi depositare");
+    await p.smonta();
+  });
+
+  it("e torna, con la sola cifra nuova, se dopo incassa altri contanti", async () => {
+    rispondiCon({ "rest/v1/spese": [], "rest/v1/corsi_date": [], "rest/v1/vendite_shop": [], "rest/v1/corsi_date_buste": [] });
+    const chiusa = { ...CD_APERTA, busta_spedita_il: fraGiorni(-1), busta_importo: 350, busta_vendite_marcate: true };
+    const dopo = { ...VENDITA_CASH, id: "v7", corso_data_id: "cd9", totale: 90, busta_numero: null };
+    const p = await monta(dashboard([chiusa], [{ ...VENDITA_CASH, corso_data_id: "cd9", busta_numero: 1 }, dopo]));
+    await attendi(300);
+    expect(p.testo()).toContain("Devi depositare");
+    expect(p.testo()).toContain("90,00");
+    expect(p.testo()).not.toContain("350,00");
     await p.smonta();
   });
 
