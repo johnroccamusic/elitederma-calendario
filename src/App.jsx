@@ -55553,6 +55553,10 @@ export function PaginaAmministrazione({ impegnoTabella = [], locationPrezzi = []
   // ripartire dall'ultimo tab attivo, non da quello di default
   useEffect(() => { onCambiaTab?.(tab); }, [tab]);
   const [subTabPassivo, setSubTabPassivo] = useState("dapagare");
+  // si riparte sempre da «Da pagare»: anche uscendo verso un'altra scheda
+  // e tornando, la lista dei pagamenti gia' fatti non resta aperta a
+  // sembrare lo scadenziario (21/12/2026)
+  useEffect(() => { if (tab !== "passivo") setSubTabPassivo("dapagare"); }, [tab]);
   // Ciclo passivo: i movimenti di banca non sono fra i dati che questa
   // pagina riceve gia' (li carica da se' la scheda "Movimenti banca"), e
   // qui servono solo per sapere quali spese l'estratto conto ha gia'
@@ -56872,10 +56876,31 @@ export function PaginaAmministrazione({ impegnoTabella = [], locationPrezzi = []
                 perche' e' quello che sono, due modi di guardare lo stesso
                 scadenziario — e il tasto sta appoggiato a destra sulla
                 stessa riga. */}
+            {/* DA PAGARE E GIA' PAGATE SONO DUE LISTE, NON DUE FILTRI
+                (21/12/2026). «Evase» stava in fondo alla fila dei filtri,
+                accanto a «Scadute» e «Future», e toccarla cambiava la
+                lista intera: Stefano ha visto 218 pagamenti di banca gia'
+                fatti, riconciliati la mattina stessa, e li ha letti come
+                debiti comparsi nello scadenziario. Adesso le due liste si
+                scelgono qui sopra, con due tasti che dicono cosa sono, e
+                la lista dei pagati lo scrive in cima. */}
+            <div data-liste-passivo style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+              {[
+                { k: "dapagare", l: `Da pagare (${daPagare.length})` },
+                { k: "evase", l: `Già pagate (${speseEvase.length})` },
+              ].map((o) => {
+                const attivo = subTabPassivo === o.k;
+                return (
+                  <button key={o.k} data-lista-passivo={o.k} onClick={() => setSubTabPassivo(o.k)} style={{ ...fontBody, fontSize: 13.5, fontWeight: 700, color: attivo ? "#fff" : NAVY, background: attivo ? (o.k === "evase" ? "#2E7D32" : NAVY) : "#fff", border: `1px solid ${attivo ? (o.k === "evase" ? "#2E7D32" : NAVY) : CREAM_BORDER}`, borderRadius: 18, padding: "9px 18px", cursor: "pointer" }}>
+                    {o.l}
+                  </button>
+                );
+              })}
+            </div>
             {/* la testata unica di tutte le sezioni: filtri di stato,
                 riga anno/tutto l'anno/periodo/ricerca, fila dei mesi */}
             <BarraPeriodoContabilita
-              filtri={[
+              filtri={subTabPassivo === "evase" ? [] : [
                 { chiave: "tutte", etichetta: "Tutte", conto: daPagare.length },
                 { chiave: "attesa", etichetta: "In attesa di fattura", conto: daPagare.filter((r) => !fatturaAssociataDi(r)).length },
                 { chiave: "pronte", etichetta: "Pronte da pagare", conto: daPagare.filter((r) => fatturaAssociataDi(r)).length },
@@ -56884,11 +56909,9 @@ export function PaginaAmministrazione({ impegnoTabella = [], locationPrezzi = []
                 // l'ultima pastiglia cambia lista, non filtro: le spese
                 // gia' pagate sono l'altra faccia dello scadenziario, e
                 // toccarla riporta le altre cinque su "Tutte"
-                { chiave: "evase", etichetta: "Evase", conto: speseEvase.length },
               ]}
-              filtroAttivo={subTabPassivo === "evase" ? "evase" : filtroStatoPassivo}
+              filtroAttivo={subTabPassivo === "evase" ? null : filtroStatoPassivo}
               onFiltro={(chiave) => {
-                if (chiave === "evase") { setSubTabPassivo("evase"); return; }
                 setSubTabPassivo("dapagare");
                 setFiltroStatoPassivo(chiave);
               }}
@@ -56972,6 +56995,9 @@ export function PaginaAmministrazione({ impegnoTabella = [], locationPrezzi = []
             )}
             {subTabPassivo === "evase" && (
               <div style={{ ...cardStyle }}>
+                <div data-avviso-gia-pagate style={{ border: "1px solid #C7E3C7", borderLeft: "4px solid #2E7D32", borderRadius: 10, background: "#EAF5EA", padding: "10px 12px", marginBottom: 14, ...fontBody, fontSize: 13, color: "#1B5E20", lineHeight: 1.45 }}>
+                  <b>Questi sono pagamenti già fatti, non sono da pagare.</b> Per vedere quello che resta da pagare premi «Da pagare» qui sopra.
+                </div>
                 {elencoFiltratoPassivo.length === 0 && <div style={{ ...fontBody, fontSize: 13, color: MUTED, padding: "10px 0" }}>Nessuna scadenza per il periodo selezionato.</div>}
                 {elencoScadenzeConIntestazioni(elencoFiltratoPassivo, riepilogoMeseFiltratoPassivo, ({ spesa, bonifico, corsoData }) => {
                   const chips = [
