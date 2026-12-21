@@ -119,7 +119,7 @@ import FlagVenditaFiera from "./eventi/FlagVenditaFiera.jsx";
 import { testoErroreFunzione } from "./errore-funzione.js";
 import { cercaProdottiPerTesto } from "./pos/prezzo-al-banco.js";
 import { cercaLocandinePerTesto } from "./regole/locandina-corso.js";
-import { periodoFiera, oggiRoma } from "./eventi/fiera-iscrizioni.js";
+import { periodoFiera, oggiRoma, giornoRoma } from "./eventi/fiera-iscrizioni.js";
 import { statoDi, aggiornaStatoDopoAcconto, iscrittiAttiviDi, copiaInAttesa, quandoEArrivatoIlModulo } from "./iscrizioni/stato.js";
 import { inviaModulo, linkModulo } from "./iscrizioni/invio.js";
 import { INDIRIZZO_APP } from "./indirizzo.js";
@@ -44550,6 +44550,30 @@ export function venditaIncassata(v) {
   if (v.origine !== "woocommerce") return !STATI_ORDINE_RIMBORSATO.includes(stato);
   return STATI_ORDINE_INCASSATO.includes(stato);
 }
+// IL BUONO AMAZON SI CONSIDERA INCASSATO QUANDO QUALCUNO LO CONFERMA
+// (21/12/2026, deciso dal titolare). Al banco il buono si dichiara e
+// basta: nessuno vede i soldi, che restano su Amazon. Fino a oggi la
+// vendita entrava in prima nota il giorno stesso, e sette vendite di
+// settembre-ottobre (1.289,30 €) risultavano incassate senza che nessuno
+// l'avesse mai controllato. Adesso conta la data di conferma
+// (`pagamento_verificato_il`, la stessa che scrive la logistica prima di
+// spedire): finche' manca, quella vendita non e' un incasso.
+//
+// Torna il giorno (Roma) in cui quell'incasso va in prima nota, oppure
+// null se non ci va ancora. Le righe negative (resi, annullamenti) non
+// aspettano niente: il rimborso e' un'uscita del giorno in cui si fa.
+// Il contante del cassetto non c'entra: il buono non e' mai entrato ne'
+// in busta ne' in cassa contanti (`incassaContanti`), e resta cosi'.
+export function buonoAmazonDaConfermare(v) {
+  return v?.metodo_pagamento === "buono_amazon" && Number(v?.totale || 0) > 0 && !v?.pagamento_verificato_il;
+}
+export function dataIncassoInPrimaNota(v) {
+  if (!v?.data_ordine) return null;
+  if (v.metodo_pagamento === "buono_amazon" && Number(v.totale || 0) > 0) {
+    return v.pagamento_verificato_il ? giornoRoma(v.pagamento_verificato_il) || null : null;
+  }
+  return String(v.data_ordine).slice(0, 10);
+}
 export function venditaRimborsata(v) {
   return STATI_ORDINE_RIMBORSATO.includes(String(v?.stato || "").trim().toLowerCase());
 }
@@ -57726,9 +57750,14 @@ function PaginaInserimentoCostiRicavi({
     // anche le righe negative (resi, annullamenti): il rimborso e' un'uscita
     // del giorno in cui si fa, e il totale delle entrate le compensa
     if (!v.totale || !v.data_ordine) return;
+    // il buono Amazon entra il giorno in cui qualcuno conferma di averlo
+    // ricevuto, non quello della vendita; finche' nessuno lo conferma, qui
+    // non c'e' (vedi `dataIncassoInPrimaNota`)
+    const dataIncasso = dataIncassoInPrimaNota(v);
+    if (!dataIncasso) return;
     const pos = v.origine === "pos";
     entrateTutte.push({
-      id: `v_${v.id}`, tipo: "entrata", data: String(v.data_ordine).slice(0, 10), registrato: v.ts_ricevuto || v.data_ordine || "",
+      id: `v_${v.id}`, tipo: "entrata", data: dataIncasso, registrato: v.ts_ricevuto || v.data_ordine || "",
       titolo: v.cliente_nome || (pos ? "Vendita al banco" : "Ordine shop"), corsoData: v.corso_data_id ? corsiDateById[v.corso_data_id] || null : null,
       fase: v.tipo_movimento === "annullamento" ? "Annullo vendita" : v.tipo_movimento === "reso" ? "Reso" : v.tipo_movimento === "cambio" ? "Cambio merce" : pos ? "Vendita POS" : "Vendita shop", metodo: v.metodo_pagamento ? toTitleCase(v.metodo_pagamento) : "—", importo: round2(v.totale), vendita: v,
     });
@@ -61550,6 +61579,38 @@ function PaginaVenditeShop({ venditeShop, corsi = [], corsiDate = [], prodottiSh
   // niente: la stessa scrittura, fatta fuori dall'app, passava.
   //
   // Una conferma disegnata da noi non puo' essere zittita da nessuno.
+  // LA CONFERMA DEL BUONO AMAZON, sulla riga della vendita (21/12/2026).
+  // Chi amministra scrive il giorno in cui il buono e' arrivato davvero, e
+  // da quel giorno l'incasso entra in prima nota (`dataIncassoInPrimaNota`).
+  // Stessa colonna della logistica: chi conferma qui sblocca anche il pacco,
+  // e una conferma gia' fatta di la' qui si legge e basta. Anche questa
+  // conferma sta dentro la riga, per la ragione scritta qui sopra.
+  const [confermaBuono, setConfermaBuono] = useState(null); // { id, data }
+  const [salvandoBuono, setSalvandoBuono] = useState(null);
+  const [buonoConfermato, setBuonoConfermato] = useState({}); // id -> { il, da }
+  async function confermaRicezioneBuono(v) {
+    if (!confermaBuono || confermaBuono.id !== v.id || salvandoBuono) return;
+    const giorno = confermaBuono.data;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(giorno || "")) { setMsgMetodo("Scegli il giorno in cui il buono è arrivato."); return; }
+    if (giorno > oggiRoma()) { setMsgMetodo("Il giorno di ricezione non può essere nel futuro."); return; }
+    setSalvandoBuono(v.id);
+    setMsgMetodo("");
+    // mezzogiorno UTC: in qualunque stagione a Roma e' lo stesso giorno
+    const il = `${giorno}T12:00:00.000Z`;
+    const da = chi || ruoloUtente || "amministrazione";
+    const { data, error } = await supabase.from("vendite_shop")
+      .update({ pagamento_verificato_il: il, pagamento_verificato_da: da })
+      .eq("id", v.id).is("pagamento_verificato_il", null).select("id");
+    setSalvandoBuono(null);
+    if (error) { setMsgMetodo("Non sono riuscito a registrare la ricezione del buono: " + testoErrore(error)); return; }
+    if (!data?.length) {
+      setMsgMetodo("Questa vendita risulta già confermata: niente da scrivere. Ricarico, così si vede la conferma che c'è.");
+    } else {
+      setBuonoConfermato((prev) => ({ ...prev, [v.id]: { il, da } }));
+    }
+    setConfermaBuono(null);
+    if (ricarica) await ricarica(["vendite_shop"]);
+  }
   const [confermaMetodo, setConfermaMetodo] = useState(null);
   function chiediCambioMetodo(v, nuovo) {
     if (cambiandoMetodo || !nuovo || nuovo === v.metodo_pagamento) return;
@@ -62140,6 +62201,48 @@ function PaginaVenditeShop({ venditeShop, corsi = [], corsiDate = [], prodottiSh
                                 <option value="buono_amazon">Buono Amazon</option>
                               </select>
                             )}
+                            {v.metodo_pagamento === "buono_amazon" && Number(v.totale || 0) > 0 && (() => {
+                              const confermato = buonoConfermato[v.id] || (v.pagamento_verificato_il ? { il: v.pagamento_verificato_il, da: v.pagamento_verificato_da } : null);
+                              if (confermato) {
+                                return (
+                                  <div data-campo="buono-ricevuto" title={confermato.da ? `Confermato da ${confermato.da}` : undefined}
+                                    style={{ ...fontBody, fontSize: 11, fontWeight: 700, color: "#2E7D32", marginTop: 5 }}>
+                                    ✓ Ricevuto il {new Date(confermato.il).toLocaleDateString("it-IT", { timeZone: "Europe/Rome" })}
+                                  </div>
+                                );
+                              }
+                              if (confermaBuono && confermaBuono.id === v.id) {
+                                return (
+                                  <div data-campo="buono-conferma" style={{ background: "#FFF8E8", border: "1px solid #E8D4B0", borderRadius: 8, padding: "7px 9px", marginTop: 6, whiteSpace: "normal", maxWidth: 250 }}>
+                                    <div style={{ ...fontBody, fontSize: 11.5, fontWeight: 700, color: NAVY }}>Quando è arrivato il buono?</div>
+                                    <input type="date" value={confermaBuono.data} max={oggiRoma()} aria-label="Giorno di ricezione del buono"
+                                      onChange={(e) => setConfermaBuono({ id: v.id, data: e.target.value })}
+                                      style={{ ...fontBody, fontSize: 12, marginTop: 5, padding: "4px 6px", border: `1px solid ${CREAM_BORDER}`, borderRadius: 7 }} />
+                                    <div style={{ ...fontBody, fontSize: 11, color: MUTED, marginTop: 4, lineHeight: 1.35 }}>Da quel giorno i {fmtEuroErp2(v.totale)} risultano incassati in prima nota. Non vanno nella cassa contanti: i soldi stanno su Amazon.</div>
+                                    <div style={{ display: "flex", gap: 6, marginTop: 7 }}>
+                                      <button onClick={() => confermaRicezioneBuono(v)} disabled={salvandoBuono === v.id}
+                                        style={{ ...fontBody, fontSize: 11.5, fontWeight: 700, color: "#fff", background: NAVY, border: "none", borderRadius: 7, padding: "5px 11px", cursor: "pointer" }}>
+                                        {salvandoBuono === v.id ? "Salvo…" : "Conferma"}
+                                      </button>
+                                      <button onClick={() => setConfermaBuono(null)}
+                                        style={{ ...fontBody, fontSize: 11.5, fontWeight: 600, color: MUTED, background: "#fff", border: `1px solid ${CREAM_BORDER}`, borderRadius: 7, padding: "5px 11px", cursor: "pointer" }}>
+                                        Annulla
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              }
+                              return puoRiscuotere ? (
+                                <div style={{ marginTop: 5 }}>
+                                  <button data-campo="buono-conferma-ricezione" onClick={() => { setMsgMetodo(""); setConfermaBuono({ id: v.id, data: oggiRoma() }); }}
+                                    style={{ ...fontBody, fontSize: 11, fontWeight: 700, color: "#8A6A1B", background: "#FFF3D6", border: "1px solid #E8D4B0", borderRadius: 7, padding: "4px 8px", cursor: "pointer", whiteSpace: "nowrap" }}>
+                                    Conferma ricezione
+                                  </button>
+                                </div>
+                              ) : (
+                                <div style={{ ...fontBody, fontSize: 11, fontWeight: 700, color: "#8A6A1B", marginTop: 5 }}>Da confermare</div>
+                              );
+                            })()}
                           </td>
                         )}
                         <td style={{ padding: "11px 8px", borderTop: `1px solid ${CREAM_BORDER}`, position: "relative" }}>
