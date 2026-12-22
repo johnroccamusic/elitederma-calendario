@@ -1,5 +1,6 @@
 import React, { Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { supabase, leggiTutte } from "./supabase.js";
+import { numeroOperazioneBonifico, eCommissioneDiBonifico, catalogazioneCommissione } from "./spese/commissione-bonifico.js";
 import { regioneDaCitta, REGIONI } from "./comuni-regioni";
 // I mattoni condivisi vivono fuori di qui: li usa anche il modulo
 // "rientro materiali corso", e due copie degli stessi colori sarebbero
@@ -94220,10 +94221,32 @@ function Gestionale() {
     // quella spesa e' stata catalogata l'ultima volta che qualcuno ci ha
     // ragionato sopra
     const ultima = ultimaSpesaDelFornitore(spese, fornitore?.id);
+    // LA COMMISSIONE DI UN BONIFICO NON E' UNA SPESA DEL BENEFICIARIO
+    // (22/12/2026, vedi src/spese/commissione-bonifico.js). La banca le dà
+    // lo stesso numero di operazione del bonifico che accompagna, e la
+    // stessa descrizione — beneficiario compreso. I movimenti non stanno
+    // nello stato di App (li carica la pagina della Riconciliazione),
+    // quindi la riga sorella si chiede al database per numero operazione:
+    // una query su due righe, non un elenco da portarsi dietro.
+    const nop = numeroOperazioneBonifico(m);
+    let commissione = false;
+    if (nop) {
+      const { data: sorelle } = await supabase.from("movimenti_banca")
+        .select("id, importo, descrizione, causale").ilike("descrizione", `%NOP ${nop}%`);
+      commissione = eCommissioneDiBonifico(m, sorelle || []);
+    }
+    // null se in archivio quelle due voci non ci sono: allora si lascia
+    // senza categoria, che una persona vede e sistema. Ereditare quella
+    // del beneficiario e' l'errore da cui nasce tutto questo.
+    const diBanca = commissione ? catalogazioneCommissione(costiCategorie, costiSottocategorie) : null;
     setSpesaInModifica(null);
     setSpesaPrefill({
-      descrizione: ultima?.descrizione || controparte,
-      fornitoreId: fornitore?.id || null,
+      descrizione: commissione ? `Commissione bonifico · ${controparte || "banca"}` : (ultima?.descrizione || controparte),
+      // UNA COMMISSIONE NON SI ATTACCA AL BENEFICIARIO. Se restasse sua,
+      // sarebbe lei «l'ultima spesa di quel fornitore», e la prossima
+      // fattura vera di MT.DERM erediterebbe «Servizi bancari» da lei: lo
+      // stesso guasto all'incontrario. Il nome resta nella descrizione.
+      fornitoreId: commissione ? null : (fornitore?.id || null),
       nomeFornitore: null,
       // le date e l'importo li dice il movimento, sempre: sono l'unica
       // cosa che cambia davvero fra una spesa e l'altra dello stesso
@@ -94232,8 +94255,15 @@ function Gestionale() {
       totale: round2(Math.abs(Number(m.importo) || 0)),
       statoIniziale: "pagata", metodoPagamento: metodoDaMovimentoBanca(m),
       movimentoBancaId: m.id, movimentoDescrizione: m.descrizione, movimentoControparte: controparte,
-      ivaPercentuale: ultima ? (ultima.iva_percentuale ?? 0) : 0,
-      ...catalogazioneEreditata(ultima, spese, fornitore?.id),
+      // la commissione di banca e' esente: non eredita l'aliquota del
+      // beneficiario, che sulla merce e' il 22%
+      ivaPercentuale: commissione ? 0 : (ultima ? (ultima.iva_percentuale ?? 0) : 0),
+      // per una commissione NON si eredita niente: ogni campo di quella
+      // catalogazione — natura, imputazione, riducibilita' — descrive il
+      // beneficiario, non la banca
+      ...(commissione
+        ? { categoriaId: diBanca?.categoriaId || "", sottocategoriaId: diBanca?.sottocategoriaId || "" }
+        : catalogazioneEreditata(ultima, spese, fornitore?.id)),
     });
     setAmministrazioneTabIniziale("banca");
     setSpesaRitornoView("amministrazione");

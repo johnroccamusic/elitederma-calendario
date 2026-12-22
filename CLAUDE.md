@@ -12272,6 +12272,66 @@ tabella che cresce attraversa quella soglia senza dire niente, e il giorno
 in cui la attraversa i conti iniziano a mentire. Quando una tabella si
 avvicina al migliaio, il suo caricatore va guardato.
 
+### La commissione di un bonifico non è una spesa del beneficiario (22/12/2026)
+
+Il titolare, davanti a una riga da 0,77 €: «ma 0.77 non sono le spese dei
+bonifici online?». Sì — e io avevo appena letto quella riga come il
+residuo di uno stralcio, sbagliando.
+
+**La banca addebita la commissione con una riga SEPARATA che porta la
+stessa descrizione del bonifico, beneficiario compreso.** Quindi
+«BONIFICO A FAVORE DI MT.DERM · 0,77 €» non sono 77 centesimi di
+dermografi: vanno alla banca. È la famiglia già scritta per Meta e
+Google — **la riga di banca mente**, e il fornitore che ci si legge non è
+chi incassa.
+
+**Cosa costava.** `catalogazioneEreditata` dà a una spesa nuova la
+catalogazione dell'ultima dello stesso fornitore. Misurato: **77
+commissioni, 74,47 €**, 75 collegate a una spesa, e di quelle **39
+catalogate altrove** — 9 fra i **compensi master** (dove entrano nel
+costo di una classe), 8 nel **costo del venduto** (dove toccano i
+margini), il resto sparso in nove categorie.
+
+**COME SI RICONOSCE, e non è l'importo.** La banca dà alla commissione lo
+**stesso numero di operazione (NOP)** del bonifico che accompagna: due
+righe con lo stesso NOP sono lo stesso bonifico, e la più piccola è la
+commissione. Sull'importo non ci si poteva appoggiare — **fino al 16/11
+erano 1,00 €, dal 18/11 sono 0,77 €** — e una soglia scritta nel codice
+è una cifra da ripubblicare ogni volta che la banca la cambia. Verificato
+su tutto l'archivio: **nessuna coppia con lo stesso NOP è qualcosa di
+diverso da bonifico + commissione**, e due importi pari non si indovinano
+(si rifiutano, o si catalogherebbe un bonifico vero come spesa di banca).
+
+La regola sta in `src/spese/commissione-bonifico.js`, pura; la usa
+`apriNuovaSpesaDaMovimentoBanca`, che per una commissione **non eredita
+niente** — ogni campo di quella catalogazione descrive il beneficiario,
+non la banca — e scrive la sola categoria.
+
+**IL FORNITORE SI STACCA, ed è la parte che evita il guasto speculare.**
+Se la commissione restasse del beneficiario sarebbe lei «l'ultima spesa
+di MT.DERM», e la prossima fattura vera di MT.DERM erediterebbe «Servizi
+bancari» **da lei**. Il nome resta nella descrizione.
+
+**L'IVA non si tocca.** Tredici di quelle righe portano un'aliquota
+ereditata dal beneficiario, e una commissione bancaria è esente — ma in
+questo progetto una cifra registrata resta intatta: si segnala e la
+corregge una persona.
+
+Migrazione `20261222100000_le_commissioni_dei_bonifici.sql`, **provata
+prima in transazione annullata**: 39 da correggere, dopo tutte e 75 in
+«Servizi bancari e finanziari», zero col fornitore attaccato. La
+fotografia di prima sta in `_backup_commissioni_bonifico_20261222`, e il
+rollback legge **da lei, non a memoria**.
+
+Prove in `prove/commissione-bonifico.test.js` (9), **provate rosse**:
+cadono tutte e tre le guardie togliendo il collegamento. Due cose
+imparate scrivendole, e valgono oltre questo caso: **in una prova che
+rilegge il sorgente la fetta si prende fino alla funzione dopo, non a un
+numero di caratteri** — con una fetta fissa è bastato aggiungere un
+commento perché la guardia smettesse di guardare la riga che protegge, e
+passasse per sbaglio. E **un IBAN vero non va in una fixture**: il
+repository è pubblico, e il classificatore ha fermato il primo giro.
+
 ## 5. Comandi
 
 ```bash
