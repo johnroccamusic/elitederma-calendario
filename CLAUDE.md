@@ -12211,6 +12211,67 @@ sommare `quota_venditore` a mano. Il valore scritto sulla scheda non si
 tocca — è quello che la venditrice ha visto chiudendo — vale zero finché la
 persona non frequenta.
 
+### Le spese si leggevano a mille: 164 righe e 75.821 € invisibili (22/12/2026)
+
+Stefano, con lo Scadenzario passivo aperto: «mi dice che ci sono pagamenti
+da fare vecchi, ma che sono stati già fatti, non posso eliminarli». Nella
+schermata, sotto **agosto 2026**: Zannelli Rossana 1.400 € (canone
+d'affitto) e MADDL 366 €, tutti e due «Mensile · In attesa di fattura».
+
+**Non erano le «Evase» del giorno prima**, ed è il motivo per cui una
+diagnosi data per buona va misurata: era nella lista «Da pagare (10)», coi
+due tasti nuovi che funzionavano.
+
+**LA CAUSA, e non sta in nessuna pagina:**
+
+```js
+spese: async () => setSpese((await supabase.from("spese").select("*")…).data || []),
+```
+
+Un **select secco** su una tabella arrivata a **1.164 righe**. PostgREST ne
+serve mille e tace. Quindi **164 spese, per 75.821,16 €** (e 2.528,30 € di
+IVA a credito), non arrivavano **mai** al browser — e con l'ordinamento
+`data_documento desc` le tagliate erano le più vecchie, da fine giugno al
+18 agosto.
+
+**Come si manifestava.** Le occorrenze dei canoni ricorrenti
+(`calcolaOccorrenzeAbbonamenti`) si chiudono quando esiste una spesa con
+`origine_scadenziario_chiave = 'abbonamento_<id>_<data>'`. **Quattro di
+quelle chiavi stavano fra le 164 righe tagliate** — Zannelli di agosto,
+MADDL di agosto e di settembre, BOX MAGAZZINO di ottobre: in archivio le
+spese ci sono e sono pagate, al browser non arrivavano, e l'app rigenerava
+la voce. «Non posso eliminarli» era esatto: **un'occorrenza non è una
+riga, è un calcolo**, e non c'è niente da cancellare.
+
+**E l'uomo che guarda non poteva accorgersene.** Premere «Paga» su quelle
+voci avrebbe creato una **seconda spesa su un canone già pagato**: il
+guasto invitava a raddoppiare il pagamento. (Controllato: non l'ha fatto —
+nessuna riga con quelle chiavi è nata dopo il 18/12.)
+
+**Ma lo Scadenzario era il sintomo, non il danno.** Quelle 164 righe
+mancavano da **tutto** quello che legge `spese` nel browser: prima nota,
+IVA trimestrale, bilancio delle classi, analisi costi, riepiloghi. Numeri
+più bassi del vero, scritti dall'app, che nessuno mette in dubbio.
+
+La correzione è **una riga**: `leggiTutte()`, con **`.order("id")` in
+coda** perché quella funzione pagina con `range()` e senza un criterio
+unico una riga compare in due pagine e un'altra in nessuna. Nessun dato
+toccato. Fra le tabelle caricate con un select secco `spese` era **l'unica
+sopra quota mille** (misurate: fornitori 346, eventi_materiali 185,
+impegno 46, le altre vuote).
+
+Prove in `prove/spese-si-leggono-tutte.test.js` (3), **provate rosse**: ne
+cadono due su tre rimettendo il select secco. **Non montano nessuna
+pagina, ed è voluto** — ogni componente mostrava fedelmente le righe che
+gli arrivavano, il difetto stava nel caricamento. È la famiglia del 19/11,
+del 28/11 e del 03/12: *il difetto sta nel collegamento, e lì arrivano
+solo le guardie che rileggono il codice.*
+
+**La regola, scritta per la terza volta: PostgREST tronca a mille.** Una
+tabella che cresce attraversa quella soglia senza dire niente, e il giorno
+in cui la attraversa i conti iniziano a mentire. Quando una tabella si
+avvicina al migliaio, il suo caricatore va guardato.
+
 ## 5. Comandi
 
 ```bash

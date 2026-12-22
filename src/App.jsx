@@ -92836,7 +92836,18 @@ function Gestionale() {
     // "cash" su una riga per vederle saltare di posto. Con created_at come
     // secondo criterio l'ordine e' sempre lo stesso, e le voci restano
     // dove sono state scritte.
-    spese: async () => setSpese((await supabase.from("spese").select("*").order("data_documento", { ascending: false }).order("created_at")).data || []),
+    // LE SPESE SI LEGGONO TUTTE, NON LE PRIME MILLE (22/12/2026). Era un
+    // select secco, e PostgREST ne serve mille: a 1.164 righe ne restavano
+    // fuori 164 — 75.821,16 € — e non lo diceva nessuno. Lo Scadenzario
+    // passivo rigenerava le occorrenze dei canoni la cui spesa stava fra
+    // quelle tagliate (Zannelli e MADDL di agosto), e Stefano le leggeva
+    // come pagamenti vecchi gia' fatti che non riusciva a togliere — e non
+    // poteva: non c'era niente da togliere, mancava la spesa che le chiude.
+    // Con essa mancavano da prima nota, IVA, bilanci di classe e analisi
+    // costi. `id` in coda perche' leggiTutte pagina con range(): senza un
+    // ordinamento stabile una riga compare in due pagine e un'altra in
+    // nessuna.
+    spese: async () => setSpese(await leggiTutte(() => supabase.from("spese").select("*").order("data_documento", { ascending: false }).order("created_at").order("id"))),
     spese_attribuzioni: async () => setSpeseAttribuzioni((await supabase.from("spese_attribuzioni").select("*")).data || []),
     abbonamenti_contratti: async () => setAbbonamentiContratti((await supabase.from("abbonamenti_contratti").select("*").order("data_inizio", { ascending: false })).data || []),
     abbonamenti_importi: async () => setAbbonamentiImporti((await supabase.from("abbonamenti_importi").select("*").order("valido_da")).data || []),
