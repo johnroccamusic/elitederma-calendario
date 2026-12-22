@@ -12332,6 +12332,36 @@ commento perché la guardia smettesse di guardare la riga che protegge, e
 passasse per sbaglio. E **un IBAN vero non va in una fixture**: il
 repository è pubblico, e il classificatore ha fermato il primo giro.
 
+### «Ce ne sono 2 ma segna 4»: il periodo nascondeva quello che il contatore contava (22/12/2026)
+
+Stefano, subito dopo la correzione delle mille righe: «non ci sono più,
+però c'è un errore nelle spese da pagare: ce ne sono 2 (andrea e
+commercialista), ma segna "da pagare 4"».
+
+**Tutti e due i numeri erano giusti.** Le quattro sono: Andreozzi
+(consulente del lavoro, 114,19 € il 28/12), l'impegno di ANDREA (255 €,
+05/12) e **le due rate di Helen da 1.983 €, che scadono il 15/01 e il
+15/02 del 2027**. Il segnalatore conta tutto quello che c'è da pagare; la
+lista mostra **l'anno scelto**, e il selettore era sul 2026.
+
+**Due numeri che si contraddicono sullo schermo, senza una parola
+accanto, sono un difetto** — e in questa stessa pagina era già successo:
+le voci senza data venivano contate dal segnalino e nascoste dal filtro,
+«il conto diceva 3 e l'elenco ne mostrava 2», e si decise di non
+nasconderle. Qui vale uguale, con la differenza che una scadenza del 2027
+non si può mostrare dentro il 2026 senza rompere la navigazione per mese.
+
+Quindi **si dice**: un riquadro in cima alla lista nomina quante sono,
+quanto valgono e quando scadono, con un tocco che porta sull'anno giusto.
+`fuoriPeriodoPassivo` nasce dalla differenza fra le righe che passano il
+filtro di stato e quelle che entrano nel periodo: **non è un secondo
+conto**, è la stessa lista guardata due volte. Sulla lista dei già pagati
+non compare — lì il periodo è una scelta di lettura, non un debito che
+manca all'appello.
+
+Prove in `prove/da-pagare-fuori-dal-periodo.test.jsx` (4), con la pagina
+montata e il tasto premuto, **provate rosse**.
+
 ## 5. Comandi
 
 ```bash

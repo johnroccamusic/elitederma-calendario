@@ -56019,6 +56019,18 @@ export function PaginaAmministrazione({ impegnoTabella = [], locationPrezzi = []
   const elencoMesePassivo = periodoPersonalizzatoPassivo
     ? elencoAnnoPassivo
     : [...(meseScadPassivo ? elencoAnnoPassivo.filter((r) => Number(dataDiPassivoAttuale(r).slice(5, 7)) === meseScadPassivo) : elencoAnnoPassivo), ...senzaDataPassivo];
+  // QUELLO CHE IL CONTATORE CONTA E LA LISTA NON MOSTRA SI DICE
+  // (22/12/2026). Stefano: «nelle spese da pagare ce ne sono 2, ma segna
+  // da pagare 4». Tutti e due i numeri erano giusti — il segnalatore
+  // conta ogni cosa da pagare, la lista mostra l'anno scelto, e le due
+  // rate di Helen scadono nel 2027. Due numeri che si contraddicono
+  // sullo schermo senza una parola accanto sono un difetto, ed e' lo
+  // stesso di quando le voci senza data venivano contate e nascoste:
+  // allora si decise di non nasconderle, e qui vale uguale.
+  const chiaviNelPeriodoPassivo = new Set(elencoMesePassivo.map((r) => r.key));
+  const fuoriPeriodoPassivo = subTabPassivo === "dapagare"
+    ? elencoPassivoStato.filter((r) => dataDiPassivoAttuale(r) && !chiaviNelPeriodoPassivo.has(r.key))
+    : [];
   const elencoFiltratoPassivo = ricercaScadPassivo.trim()
     ? elencoMesePassivo.filter((r) => {
         const q = ricercaScadPassivo.trim().toLowerCase();
@@ -57046,6 +57058,40 @@ export function PaginaAmministrazione({ impegnoTabella = [], locationPrezzi = []
                     <div style={{ ...fontBody, fontSize: 11.5, color: MUTED, marginTop: 6, lineHeight: 1.45 }}>
                       Non si cancellano: restano scritte quanto erano e da quando, segnate come annullate.
                     </div>
+                  </div>
+                )}
+                {/* il segnalatore «Spese da pagare» conta tutto; questa
+                    lista mostra il periodo scelto. Quando i due numeri non
+                    coincidono lo si scrive — quante sono, quanto valgono e
+                    quando scadono — cosi' nessuno deve chiedersi se manchi
+                    qualcosa. */}
+                {fuoriPeriodoPassivo.length > 0 && (
+                  <div data-fuori-periodo style={{ border: `1px solid ${CREAM_BORDER}`, borderLeft: "4px solid #B8860B", borderRadius: 10, background: "#FBF3E0", padding: "10px 12px", marginBottom: 14 }}>
+                    <div style={{ ...fontBody, fontSize: 12.5, fontWeight: 700, color: "#8A6A12" }}>
+                      {fuoriPeriodoPassivo.length === 1
+                        ? "Un'altra da pagare, fuori dal periodo che stai guardando"
+                        : `Altre ${fuoriPeriodoPassivo.length} da pagare, fuori dal periodo che stai guardando`}
+                      {" — "}
+                      {fmtEuroErp2(fuoriPeriodoPassivo.reduce((t, r) => t + (importoDiPassivoAttuale(r) || 0), 0))}
+                    </div>
+                    {fuoriPeriodoPassivo.slice(0, 6).map((r) => (
+                      <div key={r.key} style={{ ...fontBody, fontSize: 12, color: NAVY, marginTop: 4 }}>
+                        {fmtData(dataDiPassivoAttuale(r))} · {r.nome || r.fornitore || "—"} · {fmtEuroErp2(importoDiPassivoAttuale(r) || 0)}
+                      </div>
+                    ))}
+                    {fuoriPeriodoPassivo.length > 6 && (
+                      <div style={{ ...fontBody, fontSize: 12, color: MUTED, marginTop: 4 }}>…e altre {fuoriPeriodoPassivo.length - 6}</div>
+                    )}
+                    <button
+                      onClick={() => {
+                        setPeriodoPersonalizzatoPassivo(false);
+                        setMeseScadPassivo(null);
+                        setAnnoScadPassivo(Number(dataDiPassivoAttuale(fuoriPeriodoPassivo[0]).slice(0, 4)));
+                      }}
+                      style={{ ...fontBody, fontSize: 12, fontWeight: 700, color: "#8A6A12", background: "none", border: "none", padding: "6px 0 0", cursor: "pointer", textDecoration: "underline" }}
+                    >
+                      Portami su {dataDiPassivoAttuale(fuoriPeriodoPassivo[0]).slice(0, 4)} →
+                    </button>
                   </div>
                 )}
                 {elencoFiltratoPassivo.length === 0 && <div style={{ ...fontBody, fontSize: 13, color: MUTED, padding: "10px 0" }}>Nessuna scadenza per il periodo selezionato.</div>}
