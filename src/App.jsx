@@ -1,6 +1,7 @@
 import React, { Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { supabase, leggiTutte } from "./supabase.js";
 import { numeroOperazioneBonifico, eCommissioneDiBonifico, catalogazioneCommissione } from "./spese/commissione-bonifico.js";
+import { buonoDaVerificare, buonoVerificato, dataIncassoVendita, buoniDaVerificare } from "./pos/buono-amazon.js";
 import { regioneDaCitta, REGIONI } from "./comuni-regioni";
 // I mattoni condivisi vivono fuori di qui: li usa anche il modulo
 // "rientro materiali corso", e due copie degli stessi colori sarebbero
@@ -5429,7 +5430,15 @@ function pezziVendutiPerProdotto(venditeShop, prodottiShop, dal, al) {
   const indici = indiciProdotti(prodottiShop);
   const per = new Map();
   (venditeShop || []).forEach((v) => {
-    if (!venditaIncassata(v)) return;
+    // QUI SI CONTANO PEZZI, NON SOLDI, e la differenza si vede sul buono
+    // Amazon: dal 23/12/2026 una vendita col buono non verificata non e'
+    // un incasso, ma la merce e' uscita lo stesso — il pacco e' partito.
+    // Toglierla di qui vorrebbe dire una stima dei consumi piu' bassa del
+    // vero per della roba che dal magazzino e' uscita davvero. Un ordine
+    // del sito mai pagato invece resta fuori, perche' li' non e' uscito
+    // niente. Per lo stesso motivo il giorno resta quello dell'ordine: e'
+    // allora che i pezzi hanno lasciato lo scaffale.
+    if (!venditaIncassata(v) && !buonoDaVerificare(v)) return;
     const giorno = String(v.data_ordine || "").slice(0, 10);
     if (!giorno || giorno < dal || giorno > al) return;
     (Array.isArray(v.prodotti) ? v.prodotti : []).forEach((riga) => {
@@ -44645,6 +44654,12 @@ export const STATI_ORDINE_INCASSATO = ["completed", "processing"];
 export const STATI_ORDINE_RIMBORSATO = ["refunded"];
 export function venditaIncassata(v) {
   if (!v) return false;
+  // UN BUONO AMAZON NON VERIFICATO NON E' UN INCASSO (23/12/2026, vedi
+  // src/pos/buono-amazon.js). Al banco il buono si dichiara e basta:
+  // finche' nessuno ha aperto il conto Amazon e guardato, quei soldi non
+  // sono nostri. Misurato quel giorno: sette vendite per 1.289,30 €
+  // contavano come incassate senza che nessuno avesse verificato niente.
+  if (buonoDaVerificare(v)) return false;
   const stato = String(v.stato || "").trim().toLowerCase();
   if (v.origine !== "woocommerce") return !STATI_ORDINE_RIMBORSATO.includes(stato);
   return STATI_ORDINE_INCASSATO.includes(stato);
@@ -61706,6 +61721,45 @@ function PaginaVenditeShop({ venditeShop, corsi = [], corsiDate = [], prodottiSh
     if (error || data?.errore) { window.alert("Stato non cambiato: " + (data?.errore || error.message)); return; }
     ricarica(["vendite_shop", "prodotti_shop"]);
   }
+
+  // IL TASTO «PAGATO» DEL BUONO AMAZON (23/12/2026, chiesto dal titolare:
+  // «avevo chiesto un posto dove si premeva pagato sugli ordini al banco
+  // che riguardano Amazon»).
+  //
+  // Il tasto esisteva gia' dal 23/10, ma viveva DENTRO la scheda di
+  // spedizione in Logistica: per un ordine gia' spedito, o che una
+  // spedizione non l'ha mai avuta, quella scheda non c'e' — e il gesto
+  // non si poteva fare da nessuna parte. Misurato il 23/12: sette vendite
+  // ferme, quattro gia' partite e tre senza spedizione. Un gesto che non
+  // ha un posto dove si fa e' un gesto che non esiste.
+  //
+  // Qui invece c'e' sempre: Vendite al banco elenca TUTTE le vendite del
+  // POS, spedite o no. Chi lo preme e' chi apre questa pagina — la stessa
+  // decisione del 20/11 sul tasto «Verificato» del magazzino: nessun
+  // permesso nuovo, ma chi ha premuto resta scritto sulla vendita.
+  //
+  // Da quel momento quei soldi entrano nei conti, e prima no (vedi
+  // `venditaIncassata` e src/pos/buono-amazon.js): per questo la domanda
+  // dice la cifra, invece di chiedere «sei sicuro?».
+  const [verificandoBuono, setVerificandoBuono] = useState(null);
+  async function verificaBuonoAmazon(v) {
+    if (!v?.id) return;
+    const quanto = fmtEuroErp2(v.totale || 0);
+    if (!window.confirm(`Confermi di aver verificato il buono Amazon dell'ordine ${v.numero_ordine || ""} (${quanto})?\n\nDa questo momento quei soldi risultano incassati, con la data di oggi, e il pacco si puo' spedire.`)) return;
+    setVerificandoBuono(v.id);
+    // `.is(null)` perche' una verifica fatta non si riscrive, e
+    // `.select("id")` perche' un update che non ha toccato nessuna riga
+    // risponde «va bene» lo stesso: qui vorrebbe dire dei soldi che si
+    // credono incassati e non lo sono.
+    const { data, error } = await supabase.from("vendite_shop")
+      .update({ pagamento_verificato_il: new Date().toISOString(), pagamento_verificato_da: chi || ruoloUtente || "banco" })
+      .eq("id", v.id).is("pagamento_verificato_il", null).select("id");
+    setVerificandoBuono(null);
+    if (error) { setMsgMetodo("Non sono riuscito a registrare la verifica: " + testoErrore(error)); return; }
+    if (!data?.length) { setMsgMetodo("Questo ordine risulta gia' verificato: niente da scrivere. Ricarico, cosi' si vede la verifica che c'e'."); }
+    else { setMsgMetodo(`Incasso cambiato: il buono di ${quanto} e' verificato, e da oggi quei soldi sono nei conti.`); }
+    ricarica(["vendite_shop"]);
+  }
   // Cambiare come e' stato incassato non e' solo cambiare un'etichetta:
   // contanti senza fattura non genera IVA, POS si'. Quindi qui si
   // ricalcola imponibile e imposta con la stessa regola del POS — il
@@ -61925,6 +61979,10 @@ function PaginaVenditeShop({ venditeShop, corsi = [], corsiDate = [], prodottiSh
   // l'archivio erano 1.364.418,63 € al posto di 646.706,45 €.
   // Adesso l'incasso e' l'incasso, e quello che non e' entrato si legge
   // accanto invece di nascondersi dentro.
+  // quanti buoni aspettano, e quanto valgono: si guardano su TUTTE le
+  // vendite del banco e non su quelle filtrate, o un filtro per mese
+  // nasconderebbe proprio quelli vecchi, che sono quelli da sbloccare
+  const buoniAmazonAppesi = buoniDaVerificare(origine === "pos" ? (venditeShop || []).filter((v) => v.origine === "pos") : []);
   const incassate = venditeFiltrate.filter(venditaIncassata);
   const kpi = {
     nOrdini: venditeFiltrate.length,
@@ -62109,6 +62167,25 @@ function PaginaVenditeShop({ venditeShop, corsi = [], corsiDate = [], prodottiSh
         {msgMetodo && (
           <div style={{ ...fontBody, fontSize: 12.5, color: msgMetodo.startsWith("Incasso cambiato") ? "#2E7D32" : "#C0392B", background: msgMetodo.startsWith("Incasso cambiato") ? "#EDF7EE" : "#FDECEC", border: `1px solid ${msgMetodo.startsWith("Incasso cambiato") ? "#C7E3CB" : "#F3C9C9"}`, borderRadius: 8, padding: "8px 12px", marginBottom: 12 }}>
             {msgMetodo}
+          </div>
+        )}
+        {/* I BUONI AMAZON CHE ASPETTANO SI DICONO (23/12/2026). Dal
+            momento in cui un buono non verificato sta fuori dai conti,
+            e' invisibile per definizione: non compare in nessun totale,
+            quindi senza questa riga nessuno saprebbe che ci sono. Si
+            scrive quanti e quanto, perche' «ci sono dei buoni da
+            verificare» non dice se vale dieci euro o milletrecento. */}
+        {origine === "pos" && buoniAmazonAppesi.quante > 0 && (
+          <div data-buoni-appesi style={{ border: `1px solid ${CREAM_BORDER}`, borderLeft: "4px solid #E0A72B", borderRadius: 10, background: "#FCF3D4", padding: "10px 12px", marginBottom: 12 }}>
+            <div style={{ ...fontBody, fontSize: 12.5, fontWeight: 700, color: "#8A6A12" }}>
+              {buoniAmazonAppesi.quante === 1
+                ? "Un buono Amazon aspetta una verifica"
+                : `${buoniAmazonAppesi.quante} buoni Amazon aspettano una verifica`}
+              {" — "}{fmtEuroErp2(buoniAmazonAppesi.totale)} fuori dai conti
+            </div>
+            <div style={{ ...fontBody, fontSize: 11.5, color: MUTED, marginTop: 4, lineHeight: 1.45 }}>
+              Al banco il buono si dichiara e basta: finché nessuno apre il conto Amazon e controlla, quei soldi non risultano incassati. Il tasto giallo «In attesa di verifica → Pagato» sta sulla riga di ognuno, accanto allo stato.
+            </div>
           </div>
         )}
         {/* La linguetta Advisor c'e' solo al banco: le spedizioni mancate
@@ -62356,6 +62433,27 @@ function PaginaVenditeShop({ venditeShop, corsi = [], corsiDate = [], prodottiSh
                           {origine === "pos" && pagatoStripeIl(v) && (
                             <span data-campo="pastiglia-stripe" title={`Incasso Stripe ricevuto il ${new Date(pagatoStripeIl(v)).toLocaleString("it-IT", { timeZone: "Europe/Rome" })}`}
                               style={{ ...fontBody, fontSize: 11.5, fontWeight: 700, color: "#2E7D32", background: "#E3F3E5", border: "1px solid #BFE3C6", borderRadius: 8, padding: "3px 9px", marginLeft: 6, whiteSpace: "nowrap" }}>✓ Stripe confermato</span>
+                          )}
+                          {/* IL BUONO AMAZON, accanto allo stato come la
+                              conferma di Stripe: sono la stessa domanda,
+                              «questi soldi ci sono?». Finche' e' giallo
+                              quella vendita sta fuori dai conti. */}
+                          {buonoDaVerificare(v) && (
+                            <button
+                              data-campo="verifica-buono" onClick={() => verificaBuonoAmazon(v)}
+                              disabled={verificandoBuono === v.id}
+                              title={`Controlla che il buono Amazon sia stato riscattato e copra i ${fmtEuroErp2(v.totale || 0)}, poi premi: da quel momento questi soldi entrano nei conti`}
+                              style={{ ...fontBody, fontSize: 11.5, fontWeight: 700, color: "#B4621A", background: "#FCF3D4", border: "1px solid #E0A72B", borderRadius: 8, padding: "3px 9px", marginLeft: 6, whiteSpace: "nowrap", cursor: verificandoBuono === v.id ? "default" : "pointer" }}
+                            >
+                              {verificandoBuono === v.id ? "Segno…" : "In attesa di verifica → Pagato"}
+                            </button>
+                          )}
+                          {buonoVerificato(v) && (
+                            <span data-campo="buono-pagato"
+                              title={`Buono Amazon verificato${v.pagamento_verificato_da ? ` da ${v.pagamento_verificato_da}` : ""}`}
+                              style={{ ...fontBody, fontSize: 11.5, fontWeight: 700, color: "#2E7D32", background: "#E3F3E5", border: "1px solid #BFE3C6", borderRadius: 8, padding: "3px 9px", marginLeft: 6, whiteSpace: "nowrap" }}>
+                              ✓ Pagato il {fmtData(dataIncassoVendita(v))}
+                            </span>
                           )}
                           {statoInModifica === v.id && (
                             <div style={{ position: "absolute", top: "100%", left: 10, zIndex: 20, background: "#fff", border: `1px solid ${CREAM_BORDER}`, borderRadius: 10, boxShadow: "0 10px 24px -12px rgba(14,27,51,0.35)", padding: 4, minWidth: 190 }}>
@@ -62961,8 +63059,11 @@ function PaginaStatisticheVenditeCanale({ venditeShop, wooCoupon, ricarica, orig
   // Solo quello che e' stato incassato (`venditaIncassata`): un ordine
   // del sito annullato o fallito non e' un ricavo. Al banco non cambia
   // niente — li' si registra solo quello che si e' preso.
+  // la data con cui una vendita entra nel periodo la dice
+  // `dataIncassoVendita`: per un buono Amazon e' il giorno della verifica,
+  // per tutto il resto il giorno dell'ordine, come e' sempre stato
   const righeCanale = (venditeShop || []).filter((v) => v.origine === origine && v.tipo_movimento !== "omaggio" && venditaIncassata(v)).filter((v) => {
-    const d = v.data_ordine ? v.data_ordine.slice(0, 10) : null;
+    const d = dataIncassoVendita(v) || null;
     return d && d >= range.inizio && d <= range.fine;
   });
 
@@ -70763,8 +70864,11 @@ function PaginaStatisticheVenditeProdotti({ venditeShop, prodottiShop, categorie
   // E contano solo gli ordini INCASSATI: fino al 18/11/2026 qui dentro
   // finivano anche i carrelli abbandonati e i pagamenti falliti del
   // sito, 710.752,88 € mai entrati sommati a 646.706,45 € veri.
+  // stessa data di incasso delle statistiche per canale: due idee di
+  // «quando sono entrati questi soldi» direbbero due numeri sullo stesso
+  // mese, e quello sbagliato sarebbe sempre quello che si guarda
   const righeGlobali = (venditeShop || []).filter((v) => (v.origine === "pos" || v.origine === "woocommerce") && v.tipo_movimento !== "omaggio" && venditaIncassata(v)).filter((v) => {
-    const d = v.data_ordine ? v.data_ordine.slice(0, 10) : null;
+    const d = dataIncassoVendita(v) || null;
     return d && d >= range.inizio && d <= range.fine;
   });
 

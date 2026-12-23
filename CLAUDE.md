@@ -12362,6 +12362,82 @@ manca all'appello.
 Prove in `prove/da-pagare-fuori-dal-periodo.test.jsx` (4), con la pagina
 montata e il tasto premuto, **provate rosse**.
 
+### Un buono Amazon non verificato non è un incasso (23/12/2026)
+
+Il titolare: «avevo chiesto un posto dove si premeva pagato sugli ordini
+al banco che riguardano Amazon. Un tasto che da "in attesa di verifica"
+si trasformasse in pagato e **facesse risultare in cassa i soldi da quel
+momento**».
+
+**Erano due cose rotte insieme, e la seconda non la cercava nessuno.**
+
+Il tasto esisteva dal 23/10, ma viveva **dentro la scheda di spedizione
+in Logistica**: per un ordine già spedito, o che una spedizione non l'ha
+mai avuta, quella scheda non c'è. Misurato: **7 vendite ferme per
+1.289,30 €** — 4 già partite, 3 senza spedizione. *Un gesto che non ha
+un posto dove si fa è un gesto che non esiste* (la famiglia del «POS
+fisico» del 7/11 e di «Importa pacchetto» del 9/11).
+
+**E quei soldi contavano già nei conti**, dalla data dell'ordine,
+verificati o no: cioè l'opposto di quello che serve. Al banco il buono si
+**dichiara** e basta — nessuno apre il conto Amazon mentre la cliente
+aspetta — quindi fino alla verifica quei soldi non si sa se ci sono.
+
+**Scelta dal titolare fra tre:** da oggi una vendita col buono non
+verificata sta **fuori dai conti**, e ci entra premendo «Pagato» **con la
+data di quel momento**. I ricavi di settembre non crescono
+all'improvviso tre mesi dopo per una verifica fatta oggi: i soldi
+compaiono il giorno in cui si sa che ci sono.
+
+La regola sta in `src/pos/buono-amazon.js`, pura, e la leggono
+`venditaIncassata` (una riga: un buono non verificato non è un incasso, e
+da lì esce da **tutti** i punti che passano di là) e i due conti per
+periodo, con `dataIncassoVendita`. Il giorno si chiede **a Roma** e non
+si taglia la stringa: una verifica premuta alle 00:30 cadrebbe nel giorno
+prima.
+
+**Il tasto sta accanto alla pastiglia di Stripe**, in Vendite al banco:
+sono la stessa domanda, «questi soldi ci sono?». Giallo «In attesa di
+verifica → Pagato» finché aspetta, verde «✓ Pagato il …» dopo. Lì c'è
+sempre, perché quella pagina elenca **tutte** le vendite del POS, spedite
+o no. Chi lo preme è chi apre quella pagina — la decisione del 20/11 sul
+tasto «Verificato» del magazzino — e **chi ha premuto resta scritto**.
+
+**E quello che aspetta si dice**, in un riquadro in cima: dal momento in
+cui un buono non verificato sta fuori dai conti è **invisibile per
+definizione** — non compare in nessun totale. Il riquadro scrive quanti e
+**quanto**, perché «ci sono dei buoni da verificare» non dice se vale
+dieci euro o milletrecento. Si conta su tutte le vendite del banco e non
+su quelle filtrate: un filtro per mese nasconderebbe proprio i vecchi,
+che sono quelli da sbloccare.
+
+**I PEZZI NON SONO I SOLDI, e la guardia l'ha preso.**
+`pezziVendutiPerProdotto` — che alimenta «Calcolo consumi» e la stima del
+consumo annuo — filtra con `venditaIncassata`, quindi quelle 7 vendite ne
+sarebbero uscite: ma **la merce è uscita davvero**, il pacco è partito.
+Lì il filtro ammette anche il buono che aspetta, e il giorno resta quello
+dell'ordine, perché è allora che i pezzi hanno lasciato lo scaffale. Un
+ordine del sito mai pagato invece resta fuori: lì non è uscito niente.
+
+**Gli altri otto punti che tagliano `data_ordine` non si toccano**, ed è
+una scelta: non passano da `venditaIncassata` e rispondono a un'altra
+domanda — l'IVA per competenza, i punti e le provvigioni di una master,
+i pezzi usciti dal magazzino.
+
+Prove in `prove/buono-amazon-si-paga.test.jsx` (12), con la pagina
+montata e il tasto premuto davvero — scrive **solo** le due chiavi della
+verifica, su quella vendita, e solo se non è già verificata. **Provate
+rosse**: ne cadono tre rimettendo il buco.
+
+**Due cose imparate, e valgono oltre questo caso.** La guardia che
+rilegge il sorgente ha trovato **un nono punto** che non avevo visto — un
+conto che filtra con `venditaIncassata` e tagliava la data — e senza di
+lei sarebbe rimasto a dire un numero diverso dagli altri due. E un
+`replace` su una forma che esiste in più punti **ne tocca di troppo**:
+ripristinando il buco della prova rossa ho riscritto anche il conto dei
+punti della master, che quella forma ce l'ha identica. L'ha preso il
+banco, non l'uso.
+
 ## 5. Comandi
 
 ```bash
