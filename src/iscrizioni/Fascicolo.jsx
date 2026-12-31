@@ -23,7 +23,7 @@
 import React, { useEffect, useState } from "react";
 import { supabase } from "../supabase.js";
 import { copiaInAttesa } from "./stato.js";
-import { statoAbilitazioni, FRASE_NON_PRESENTE } from "../iscrizione/clausola-abilitazioni.js";
+import { statoAbilitazioni } from "../iscrizione/clausola-abilitazioni.js";
 import { testoErroreFunzione } from "../errore-funzione.js";
 import { Button } from "../ui/base.jsx";
 import { NAVY, MUTED, CREAM_BORDER, GRAFITE, fontBody } from "../ui/stile.js";
@@ -290,28 +290,23 @@ export default function Fascicolo({ iscritto, chi = "", onAggiornato = () => {} 
       </Riquadro>
 
       {/* LA DICHIARAZIONE SULLE ABILITAZIONI (31/12/2026): accettata,
-          quando e quale versione. Un'iscrizione arrivata prima non l'ha
-          mai vista, e si dice cosi' — mai «accettata». */}
+          quando e quale versione. Si mostra SOLO quando c'e': le
+          iscrizioni di prima restano com'erano, senza nessun riferimento
+          alla clausola (deciso dal titolare il 31/12/2026). Mai «accettata»
+          dove non lo e'. */}
       {(() => {
         const ab = statoAbilitazioni(iscritto);
+        if (ab.stato !== "accettata") return null;
         return (
           <Riquadro titolo="Dichiarazione sulle abilitazioni professionali"
-            nota={ab.stato === "accettata" ? "Il testo qui sotto è quello che l'allieva aveva davanti quando ha firmato." : null}>
+            nota="Il testo qui sotto è quello che l'allieva aveva davanti quando ha firmato.">
             <div data-abilitazioni={ab.stato}>
-              {ab.stato === "accettata" ? (
-                <>
-                  <Riga etichetta="Accettata" colore={VERDE}>Sì, il {quando(ab.il)}</Riga>
-                  <Riga etichetta="Versione">{ab.versione || "—"}</Riga>
-                  {ab.testo && (
-                    <div style={{ ...fontBody, fontSize: 12.5, color: GRAFITE, lineHeight: 1.6, whiteSpace: "pre-line", marginTop: 6 }}>
-                      {ab.testo}
-                    </div>
-                  )}
-                </>
-              ) : ab.stato === "non_presente" ? (
-                <div style={{ ...fontBody, fontSize: 13, color: MUTED }}>{FRASE_NON_PRESENTE}.</div>
-              ) : (
-                <div style={{ ...fontBody, fontSize: 13, color: MUTED }}>Non ancora accettata: l'allieva la trova nel modulo, prima della firma.</div>
+              <Riga etichetta="Accettata" colore={VERDE}>Sì, il {quando(ab.il)}</Riga>
+              <Riga etichetta="Versione">{ab.versione || "—"}</Riga>
+              {ab.testo && (
+                <div style={{ ...fontBody, fontSize: 12.5, color: GRAFITE, lineHeight: 1.6, whiteSpace: "pre-line", marginTop: 6 }}>
+                  {ab.testo}
+                </div>
               )}
             </div>
           </Riquadro>
