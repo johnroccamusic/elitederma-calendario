@@ -2,6 +2,7 @@ import React, { Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRe
 import { supabase, leggiTutte } from "./supabase.js";
 import { numeroOperazioneBonifico, eCommissioneDiBonifico, catalogazioneCommissione } from "./spese/commissione-bonifico.js";
 import { buonoDaVerificare, buonoVerificato, dataIncassoVendita, buoniDaVerificare } from "./pos/buono-amazon.js";
+import { ibanDaFatturaElettronica, ibanInAnagrafica, testoVoceFic } from "./spese/iban-fattura.js";
 import { regioneDaCitta, REGIONI } from "./comuni-regioni";
 // I mattoni condivisi vivono fuori di qui: li usa anche il modulo
 // "rientro materiali corso", e due copie degli stessi colori sarebbero
@@ -55097,7 +55098,7 @@ function PannelloCassaConsulenze() {
 // `payload_raw`. Un documento sincronizzato prima che quel campo
 // esistesse non ce l'ha, e allora si dice, invece di mostrare una
 // finestra vuota.
-function ModaleOriginaleFic({ fattura, onChiudi }) {
+export function ModaleOriginaleFic({ fattura, fornitori = [], onChiudi }) {
   const isMobile = useIsMobile();
   const p = fattura?.payload_raw || null;
   const ente = p?.entity || null;
@@ -55105,12 +55106,43 @@ function ModaleOriginaleFic({ fattura, onChiudi }) {
   const pagamenti = Array.isArray(p?.payments_list) ? p.payments_list : [];
   const num = (v) => (v == null || v === "" ? null : Number(v));
 
-  const voce = (etichetta, valore) => valore == null || valore === "" ? null : (
+  // L'IBAN non sta nel documento del sync: sta nella fattura elettronica.
+  // Si chiede l'XML a Fatture in Cloud appena la finestra si apre (vedi
+  // src/spese/iban-fattura.js). In attesa: null; finita: un elenco.
+  const ibanAnagrafica = ibanInAnagrafica(fornitori, { partitaIva: ente?.vat_number, nome: ente?.name || fattura?.fornitore_nome });
+  const [ibanXml, setIbanXml] = useState(null);
+  const [ibanErrore, setIbanErrore] = useState("");
+  const [urlAllegatoFresco, setUrlAllegatoFresco] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    if (!fattura?.fic_id) { setIbanXml([]); return undefined; }
+    (async () => {
+      try {
+        const { data, error } = await supabase.functions.invoke("fic-documento-allegato", { body: { ficId: fattura.fic_id } });
+        if (!vivo) return;
+        if (error || data?.errore) { setIbanErrore(data?.errore || "non sono riuscito a leggere la fattura elettronica"); setIbanXml([]); return; }
+        if (data?.tipo === "url" && data.url) setUrlAllegatoFresco(data.url);
+        setIbanXml(data?.tipo === "xml" ? ibanDaFatturaElettronica(data.xml) : []);
+      } catch {
+        if (vivo) { setIbanErrore("non sono riuscito a leggere la fattura elettronica"); setIbanXml([]); }
+      }
+    })();
+    return () => { vivo = false; };
+  }, [fattura?.fic_id]);
+
+  // Un valore che arriva da FIC come oggetto (la valuta, per esempio) non
+  // si disegna com'e': era il crash del 31/12/2026, «L'applicazione ha
+  // generato un errore» cliccando qualunque fattura. testoVoceFic lo
+  // riduce a testo, o lo salta.
+  const voce = (etichetta, grezzo) => {
+    const valore = React.isValidElement(grezzo) ? grezzo : testoVoceFic(grezzo);
+    return valore == null || valore === "" ? null : (
     <div key={etichetta} style={{ display: "flex", gap: 10, alignItems: "baseline", padding: "3px 0" }}>
       <span style={{ ...fontBody, fontSize: 11.5, color: MUTED, flex: "0 0 132px" }}>{etichetta}</span>
       <span style={{ ...fontBody, fontSize: 13, color: NAVY, minWidth: 0, wordBreak: "break-word" }}>{valore}</span>
     </div>
   );
+  };
   const titoletto = (t) => (
     <div style={{ ...fontBody, fontSize: 10.5, fontWeight: 800, color: MUTED, textTransform: "uppercase", letterSpacing: 0.7, marginTop: 16, marginBottom: 6 }}>{t}</div>
   );
@@ -55131,6 +55163,36 @@ function ModaleOriginaleFic({ fattura, onChiudi }) {
         {fattura?.fattura_elettronica && (
           <span style={{ display: "inline-block", marginTop: 10, ...fontBody, fontSize: 11, fontWeight: 700, color: "#2E5AAC", background: "#E7EEFB", borderRadius: 10, padding: "3px 9px" }}>Fattura elettronica</span>
         )}
+
+        {titoletto("IBAN per il pagamento")}
+        <div data-iban-fattura style={{ background: "#FBF7EE", border: `1px solid ${CREAM_BORDER}`, borderRadius: 10, padding: "10px 12px" }}>
+          {ibanXml == null ? (
+            <div style={{ ...fontBody, fontSize: 12.5, color: MUTED }}>Leggo l’IBAN dalla fattura…</div>
+          ) : ibanXml.length > 0 ? (
+            ibanXml.map((x) => (
+              <div key={x.iban} style={{ padding: "2px 0" }}>
+                <div style={{ fontFamily: "ui-monospace, Menlo, monospace", fontSize: 14, fontWeight: 700, color: NAVY, wordBreak: "break-all", userSelect: "all" }}>{x.iban}</div>
+                <div style={{ ...fontBody, fontSize: 11.5, color: MUTED }}>scritto nella fattura{x.banca ? ` · ${x.banca}` : ""}</div>
+              </div>
+            ))
+          ) : ibanAnagrafica ? (
+            <div>
+              <div style={{ fontFamily: "ui-monospace, Menlo, monospace", fontSize: 14, fontWeight: 700, color: NAVY, wordBreak: "break-all", userSelect: "all" }}>{ibanAnagrafica.iban}</div>
+              <div style={{ ...fontBody, fontSize: 11.5, color: MUTED }}>nella fattura non c’è: questo è quello scritto sull’anagrafica del fornitore</div>
+            </div>
+          ) : (
+            <div style={{ ...fontBody, fontSize: 12.5, color: MUTED, lineHeight: 1.45 }}>
+              {urlAllegatoFresco
+                ? "Questa fattura è un PDF: l’IBAN si legge sul documento. Sull’anagrafica del fornitore non ce n’è uno."
+                : `Nella fattura non è scritto nessun IBAN${ibanErrore ? ` (${ibanErrore})` : ""}, e sull’anagrafica del fornitore non ce n’è uno.`}
+              {urlAllegatoFresco && (
+                <div style={{ marginTop: 8 }}>
+                  <Button onClick={() => window.open(urlAllegatoFresco, "_blank", "noopener")}>Apri la fattura</Button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         {!p ? (
           <div style={{ ...fontBody, fontSize: 13, color: MUTED, lineHeight: 1.5, marginTop: 16 }}>
@@ -55156,7 +55218,7 @@ function ModaleOriginaleFic({ fattura, onChiudi }) {
             {voce("Data", p.date ? fmtData(p.date) : null)}
             {voce("Descrizione", p.description)}
             {voce("Categoria", p.category || fattura?.categoria)}
-            {voce("Valuta", p.currency)}
+            {voce("Valuta", p.currency?.id || p.currency)}
             {voce("Prossima scadenza", p.next_due_date ? fmtData(p.next_due_date) : null)}
             {voce("Deducibilità IVA", p.vat_deductibility == null ? null : `${p.vat_deductibility}%`)}
             {voce("Deducibilità costo", p.tax_deductibility == null ? null : `${p.tax_deductibility}%`)}
@@ -56762,7 +56824,7 @@ export function PaginaAmministrazione({ impegnoTabella = [], locationPrezzi = []
 
   return (
     <div style={{ background: "transparent", minHeight: "100vh", padding: isMobile ? "20px 16px 60px" : "28px 32px 60px" }}>
-      {originaleFic && <ModaleOriginaleFic fattura={originaleFic} onChiudi={() => setOriginaleFic(null)} />}
+      {originaleFic && <ModaleOriginaleFic fattura={originaleFic} fornitori={fornitori} onChiudi={() => setOriginaleFic(null)} />}
 
       {docDaAssociare && (
         <ModaleAssociaDocumento
