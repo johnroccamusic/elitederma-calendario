@@ -189,13 +189,19 @@ describe("le iscrizioni di prima", () => {
     expect(statoAbilitazioni({ abilitazioni_accettata_il: "2027-01-02T10:00:00Z", abilitazioni_versione: "abilitazioni-v1" }).stato).toBe("accettata");
   });
 
-  it("il fascicolo di una vecchia iscrizione si apre e lo dice", async () => {
+  it("il fascicolo di una vecchia iscrizione si apre com'era: nessun riferimento alla clausola", async () => {
     rispondiCon({});
     const p = await monta(<Fascicolo iscritto={{ id: 1, nome: "MARIA", stato: "confermato", modulo_ricevuto_il: "2026-11-02T10:00:00Z", modulo_pdf_path: "" }} />);
-    const r = p.nodo.querySelector("[data-abilitazioni]");
-    expect(r.getAttribute("data-abilitazioni")).toBe("non_presente");
-    expect(r.textContent).toContain(FRASE_NON_PRESENTE);
-    expect(p.testo()).not.toMatch(/Accettata\s*Sì/);
+    expect(p.nodo.querySelector("[data-abilitazioni]")).toBeNull();
+    expect(p.testo()).not.toContain("abilitazioni professionali");
+    expect(p.testo()).not.toContain(FRASE_NON_PRESENTE);
+  });
+
+  it("la copia firmata di una vecchia iscrizione non nomina la clausola", () => {
+    const pdf = fs.readFileSync(process.cwd() + "/supabase/functions/_shared/modulo-pdf.ts", "utf8");
+    expect(pdf).not.toContain('scrivi("Clausola non presente');
+    const blocco = pdf.slice(pdf.indexOf("if (abil?.testo && abilIl)"), pdf.indexOf("// ----", pdf.indexOf("if (abil?.testo && abilIl)")));
+    expect(blocco).toContain('titolo("Dichiarazione sulle abilitazioni professionali")');
   });
 
   it("e una nuova dice quando, quale versione e cosa", async () => {

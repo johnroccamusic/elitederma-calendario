@@ -12458,9 +12458,11 @@ da cui la stampa la copia firmata in PDF. Una prova confronta il testo della
 migrazione con quello della pagina: **cambiando il testo si cambiano tutte e
 due e si alza la versione**.
 
-Le iscrizioni di prima hanno le colonne vuote e si leggono **«Clausola non
-presente al momento dell'iscrizione»**, mai «accettata» (`statoAbilitazioni`,
-riquadro nel Fascicolo e riga nel PDF). Migrazione
+Le iscrizioni di prima hanno le colonne vuote e **restano esattamente
+com'erano**: nessun riquadro nel Fascicolo e nessuna sezione nel PDF
+(deciso dal titolare il 31/12/2026, «che restino così come erano»). Il
+riquadro e la sezione compaiono solo quando la clausola è stata
+accettata; mai «accettata» dove non lo è. Migrazione
 `20261231100000_clausola_abilitazioni.sql`: **va applicata PRIMA di
 pubblicare la pagina**, e `modulo-ricevuto` va ripubblicata per il PDF.
 Prove in `prove/clausola-abilitazioni.test.jsx` (12).
