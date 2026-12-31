@@ -308,6 +308,28 @@ export async function creaPdfModulo({ iscritto, corso, societa, firma, fronte, r
     }
   }
 
+  // ------------------------------------- dichiarazione sulle abilitazioni
+  //
+  // 31/12/2026. Si stampa il testo che il SERVER ha congelato dentro
+  // `contratto_firmato.abilitazioni` alla firma, con la sua ora e la sua
+  // versione. Un'iscrizione arrivata prima non l'ha mai vista: si scrive
+  // che non c'era, mai che e' stata accettata.
+  titolo("Dichiarazione sulle abilitazioni professionali");
+  const abil = (contratto.abilitazioni || null) as Record<string, any> | null;
+  const abilIl = iscritto.abilitazioni_accettata_il || abil?.accettata_il || null;
+  if (abil?.testo && abilIl) {
+    for (const par of String(abil.testo).split(/\n\s*\n/)) scrivi(par, { misura: 8.8, colore: NAVY, dopo: 3 });
+    spazio(12);
+    const yAbil = f.y;
+    f.pagina.drawText("[X]", { x: MARGINE, y: yAbil, size: 9.5, font: grassetto, color: NAVY });
+    f.pagina.drawText(quando(abilIl), { x: A4.larghezza - MARGINE - 95, y: yAbil, size: 8, font: tondo, color: GRIGIO });
+    f.y += 12;
+    scrivi(abil.etichetta || "Ho letto e accetto la dichiarazione sulle abilitazioni professionali", { misura: 8.8, font: grassetto, rientro: 22, larghezza: larghezzaUtile - 22 - 100 });
+    scrivi("Versione: " + (iscritto.abilitazioni_versione || abil.versione || "-"), { misura: 8, colore: GRIGIO, rientro: 22 });
+  } else {
+    scrivi("Clausola non presente al momento dell'iscrizione.", { misura: 8.8, colore: GRIGIO });
+  }
+
   // ------------------------------------------------------------------ firma
   if (firma) {
     titolo("Firma dell'allievo/a");

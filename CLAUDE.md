@@ -12438,6 +12438,33 @@ ripristinando il buco della prova rossa ho riscritto anche il conto dei
 punti della master, che quella forma ce l'ha identica. L'ha preso il
 banco, non l'uso.
 
+### La dichiarazione sulle abilitazioni professionali (31/12/2026)
+
+Chiesta dal titolare, testo suo **alla lettera**: nel modulo di iscrizione,
+**subito sotto** la casella «Regolamento» (che già dice «l'attestato non
+costituisce abilitazione professionale», come il Punto 5 lett. a) — le due
+frasi di prima restano dove sono), un riquadro con titolo e testo sempre
+visibili e una **casella sua, mai spuntata**: «Ho letto e accetto la
+dichiarazione sulle abilitazioni professionali». Sta prima della firma, che
+la copre. Il testo vive in `src/iscrizione/clausola-abilitazioni.js`.
+
+**Obbligatoria due volte**: la pagina non spedisce senza (messaggio «Per
+iscriverti devi accettare la dichiarazione sulle abilitazioni
+professionali.») e `modulo_salva` la rifiuta con `senza_abilitazioni`. Il
+server salva **il suo** testo (`modulo_clausola_abilitazioni()`) in quattro
+colonne di `iscritti` — `abilitazioni_accettata`, `_accettata_il` (ora del
+server), `_versione`, `_testo` — e dentro `contratto_firmato.abilitazioni`,
+da cui la stampa la copia firmata in PDF. Una prova confronta il testo della
+migrazione con quello della pagina: **cambiando il testo si cambiano tutte e
+due e si alza la versione**.
+
+Le iscrizioni di prima hanno le colonne vuote e si leggono **«Clausola non
+presente al momento dell'iscrizione»**, mai «accettata» (`statoAbilitazioni`,
+riquadro nel Fascicolo e riga nel PDF). Migrazione
+`20261231100000_clausola_abilitazioni.sql`: **va applicata PRIMA di
+pubblicare la pagina**, e `modulo-ricevuto` va ripubblicata per il PDF.
+Prove in `prove/clausola-abilitazioni.test.jsx` (12).
+
 ## 5. Comandi
 
 ```bash
