@@ -44135,6 +44135,47 @@ function trimestreDi(dataIso) {
   const m = Number(String(dataIso).slice(5, 7));
   return m >= 1 && m <= 12 ? Math.floor((m - 1) / 3) : null;
 }
+
+/**
+ * L'ULTIMO TRIMESTRE CHIUSO: `{ anno, indice }`.
+ *
+ * E' quello che si sta per liquidare, e a gennaio STA NELL'ANNO PRIMA.
+ * Fino al 31/12/2026 questa pagina apriva il trimestre IN CORSO
+ * dell'anno di oggi e l'anno non si poteva muovere (`annoIva` era una
+ * const, l'unico anno dell'app senza il suo selettore): dal 1 gennaio
+ * avrebbe mostrato i quattro trimestri vuoti del 2027 e il quarto
+ * trimestre 2026 — misurato: 26.360,98 di IVA a debito, 22.575,78 a
+ * credito, 3.785,20 da versare — non si sarebbe piu' potuto aprire da
+ * nessuna parte, proprio nelle settimane in cui serve.
+ *
+ * NON DICE QUANDO SI VERSA, ed e' deliberato: un trimestre chiuso e' un
+ * fatto di calendario, una scadenza di versamento e' diritto tributario
+ * — e il quarto trimestre non segue la regola degli altri tre. Una data
+ * di versamento scritta dall'app sarebbe una cifra che nessuno mette in
+ * dubbio perche' l'ha scritta l'app, e qui il responsabile e' il
+ * titolare col suo commercialista (vedi il Punto 9 e la regola per cui
+ * la guida non dice mai le cifre). Se un giorno qualcuno la aggiunge
+ * «per comodita'», la toglie: non e' una dimenticanza.
+ */
+function trimestreDaLiquidare(oggiIso) {
+  const anno = Number(String(oggiIso || "").slice(0, 4));
+  const mese = Number(String(oggiIso || "").slice(5, 7));
+  if (!Number.isFinite(anno) || !(mese >= 1 && mese <= 12)) return null;
+  const inCorso = Math.floor((mese - 1) / 3);
+  return inCorso === 0 ? { anno: anno - 1, indice: 3 } : { anno, indice: inCorso - 1 };
+}
+
+/**
+ * Un trimestre non ancora cominciato: zero su di lui NON vuol dire
+ * «niente da liquidare», vuol dire «non c'e' ancora niente». E' la
+ * stessa lezione del trattino al posto dello zero (03/12/2026).
+ */
+function trimestreNelFuturo(anno, indice, oggiIso) {
+  const a = Number(String(oggiIso || "").slice(0, 4));
+  const q = trimestreDi(oggiIso);
+  if (!Number.isFinite(a) || q == null) return false;
+  return anno > a || (anno === a && indice > q);
+}
 function ivaTrimestraleAnno({ anno, venditeShop, spese, iscritti, corsiDate }) {
   const vuoto = () => ({ venditeShop: 0, quoteCorsi: 0, acquisti: 0 });
   const t = [vuoto(), vuoto(), vuoto(), vuoto()];
@@ -44209,15 +44250,43 @@ function PaginaGestioneIva({ venditeShop, prodottiShop, vociShopClassificazione,
   const [customDa, setCustomDa] = useState(dataOggiStr());
   const [customA, setCustomA] = useState(dataOggiStr());
   const [prodottoEspanso, setProdottoEspanso] = useState(null);
-  // il trimestre si apre su quello in corso: e' quello che si sta per
-  // liquidare, ed e' la ragione per cui si entra qui
-  const annoIva = Number(dataOggiStr().slice(0, 4));
+  // L'ANNO SI SCEGLIE (31/12/2026). Era una const presa da oggi, e fino a
+  // ieri si apriva sul trimestre in corso dell'anno in corso: giusto a
+  // novembre, e dal 1 gennaio quattro riquadri vuoti del 2027 senza
+  // nessuna strada per tornare al quarto trimestre dell'anno prima, che
+  // e' quello che si sta per liquidare. Si apre ancora sul trimestre in
+  // corso — quella scelta non si ribalta di nascosto — ma adesso l'anno
+  // si muove, e la riga qui sotto porta al trimestre chiuso con un tocco.
+  const oggiIso = dataOggiStr();
+  const [annoIva, setAnnoIva] = useState(() => Number(oggiIso.slice(0, 4)));
   const [trimestreScelto, setTrimestreScelto] = useState(() => Math.floor((new Date().getMonth()) / 3));
+  // Gli anni fra cui ci si puo' muovere: quelli in cui c'e' qualcosa, piu'
+  // quello in corso e quello del trimestre da liquidare — a gennaio
+  // quest'ultimo e' l'anno prima, e senza di lui la freccia non ci
+  // arriverebbe.
+  const daLiquidare = trimestreDaLiquidare(oggiIso);
+  const anniIva = useMemo(() => {
+    const annoOggi = Number(oggiIso.slice(0, 4));
+    const trovati = new Set([annoOggi]);
+    if (daLiquidare) trovati.add(daLiquidare.anno);
+    (venditeShop || []).forEach((v) => { if (v.data_ordine) trovati.add(Number(String(v.data_ordine).slice(0, 4))); });
+    (spese || []).forEach((x) => { if (x.data_documento) trovati.add(Number(String(x.data_documento).slice(0, 4))); });
+    const lista = [...trovati].filter((n) => Number.isFinite(n) && n > 2000 && n <= annoOggi);
+    return { min: Math.min(...lista), max: annoOggi };
+  }, [venditeShop, spese, oggiIso, daLiquidare?.anno]);
   const ivaAnno = useMemo(
     () => ivaTrimestraleAnno({ anno: annoIva, venditeShop, spese, iscritti, corsiDate }),
     [annoIva, venditeShop, spese, iscritti, corsiDate]
   );
   const tScelto = ivaAnno.trimestri[trimestreScelto] || ivaAnno.trimestri[0];
+  // la riga compare SOLO quando il trimestre da liquidare non e' quello
+  // gia' aperto: una riga che c'e' sempre si impara a saltare
+  const mostraDaLiquidare = daLiquidare && !(daLiquidare.anno === annoIva && daLiquidare.indice === trimestreScelto);
+  const apriDaLiquidare = () => {
+    if (!daLiquidare) return;
+    setAnnoIva(daLiquidare.anno);
+    setTrimestreScelto(daLiquidare.indice);
+  };
 
   const range = useMemo(() => {
     const now = new Date();
@@ -44317,9 +44386,38 @@ function PaginaGestioneIva({ venditeShop, prodottiShop, vociShopClassificazione,
         <div style={{ ...fontBody, fontSize: 14, color: MUTED, marginBottom: 20 }}>IVA su acquisti e vendite, per aliquota e per prodotto.</div>
 
         {/* ---- La liquidazione per trimestre ---- */}
-        <div style={{ ...fontBody, fontSize: 11, fontWeight: 800, color: MUTED, textTransform: "uppercase", letterSpacing: 0.7, marginBottom: 10 }}>
-          IVA per trimestre · {annoIva}
+        {/* le frecce dell'anno hanno la stessa forma di quelle del mese
+            della Cassa contanti: due selettori di periodo disegnati in due
+            modi si leggono come due cose diverse */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+          <div style={{ ...fontBody, fontSize: 11, fontWeight: 800, color: MUTED, textTransform: "uppercase", letterSpacing: 0.7 }}>
+            IVA per trimestre
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <button type="button" onClick={() => setAnnoIva((a) => a - 1)} disabled={annoIva <= anniIva.min} aria-label="Anno precedente"
+              style={{ ...fontBody, fontSize: 14, fontWeight: 700, width: 32, height: 32, borderRadius: 16, border: `1px solid ${CREAM_BORDER}`, background: "#fff", color: NAVY, cursor: "pointer", opacity: annoIva <= anniIva.min ? 0.35 : 1 }}>‹</button>
+            <span data-campo="anno-iva" style={{ ...fontDisplay, fontSize: 14, fontWeight: 700, color: NAVY, minWidth: 64, textAlign: "center" }}>{annoIva}</span>
+            <button type="button" onClick={() => setAnnoIva((a) => a + 1)} disabled={annoIva >= anniIva.max} aria-label="Anno successivo"
+              style={{ ...fontBody, fontSize: 14, fontWeight: 700, width: 32, height: 32, borderRadius: 16, border: `1px solid ${CREAM_BORDER}`, background: "#fff", color: NAVY, cursor: "pointer", opacity: annoIva >= anniIva.max ? 0.35 : 1 }}>›</button>
+          </div>
         </div>
+
+        {/* L'ULTIMO TRIMESTRE CHIUSO, con il tocco che ci porta. A gennaio
+            sta nell'anno prima, ed e' la ragione per cui questa riga
+            esiste: senza, quel trimestre lo trova solo chi sa gia' di
+            dover premere la freccia indietro. Vale tutto l'anno, non solo
+            a capodanno — il 20 aprile quello da liquidare e' il primo
+            trimestre, non il secondo appena cominciato.
+            NESSUNA SCADENZA DI VERSAMENTO: vedi trimestreDaLiquidare. */}
+        {mostraDaLiquidare && (
+          <button type="button" data-campo="porta-al-trimestre-chiuso" onClick={apriDaLiquidare}
+            style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", background: "#FBF6EA", border: `1px solid ${GOLD}`, borderRadius: 10, padding: "9px 12px", marginBottom: 12, cursor: "pointer" }}>
+            <span style={{ ...fontBody, fontSize: 12.5, color: NAVY, lineHeight: 1.45, flex: 1, minWidth: 0 }}>
+              L'ultimo trimestre chiuso è il <b>{NOMI_TRIMESTRI[daLiquidare.indice].toLowerCase()} {daLiquidare.anno}</b> ({MESI_TRIMESTRE[daLiquidare.indice]}): è quello da liquidare.
+            </span>
+            <span style={{ ...fontBody, fontSize: 12.5, fontWeight: 800, color: NAVY, whiteSpace: "nowrap" }}>Aprilo ›</span>
+          </button>
+        )}
         {/* gli stessi riquadri segnalatori degli avvisi di Contabilita':
             disco col medaglione a sinistra, filetto, etichetta e numero
             grande. Il colore dice il verso — rosso a debito, verde a
@@ -44328,13 +44426,14 @@ function PaginaGestioneIva({ venditeShop, prodottiShop, vociShopClassificazione,
           {ivaAnno.trimestri.map((t) => {
             const nulla = Math.abs(t.saldo) < 0.005;
             const debito = t.saldo > 0;
+            const futuro = trimestreNelFuturo(annoIva, t.indice, oggiIso);
             const colore = nulla ? "#6E7391" : debito ? "#C0392B" : "#2E7D32";
             return (
               <RiquadroSegnalatore
                 key={t.indice}
                 etichetta={`${t.nome} · ${t.mesi}`}
                 valore={fmtEuroIva(Math.abs(t.saldo))}
-                nota={nulla ? "niente da liquidare" : debito ? "a debito" : "a credito"}
+                nota={futuro ? "non è ancora cominciato" : nulla ? "niente da liquidare" : debito ? "a debito" : "a credito"}
                 Icona={IconaRicevutaErp}
                 colore={colore}
                 disco={nulla ? "#6E7391" : debito ? "#C0392B" : "#2E7D32"}
@@ -96648,7 +96747,7 @@ export {
   PaginaLogisticaProdotti,
   movimentiKitDaDelta, righeScarico, materialePrenotatoEdizione, dermografiNeiKitEdizione,
   RiepilogoVenditaIscritto,
-  datiEreditatiDallaVendita, venditeDellaPrimaBusta, contiAppendici, ivaTrimestraleAnno, FUORI_BUSTA, AllegatoLink,
+  datiEreditatiDallaVendita, venditeDellaPrimaBusta, contiAppendici, ivaTrimestraleAnno, trimestreDaLiquidare, trimestreNelFuturo, PaginaGestioneIva, FUORI_BUSTA, AllegatoLink,
   bustaChiusa, statoViaggioBusta, bustaDepositata, statoViaggioAppendice, appendiceDepositata,
   venditaInAppendice, semaforoContabilita, contabilitaDaApprovare,
   BUSTA_APERTA, BUSTA_IN_VIAGGIO, BUSTA_RICEVUTA, BUSTA_DA_DEPOSITARE, BUSTA_IN_CASSA,

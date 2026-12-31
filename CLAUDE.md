@@ -12438,6 +12438,97 @@ ripristinando il buco della prova rossa ho riscritto anche il conto dei
 punti della master, che quella forma ce l'ha identica. L'ha preso il
 banco, non l'uso.
 
+### L'IVA di un trimestre chiuso non si apriva più l'anno dopo (31/12/2026)
+
+Trovato guardando, l'ultimo giorno dell'anno, cosa sarebbe successo
+all'app al cambio d'anno. Non l'aveva chiesto nessuno, e non era
+teorico.
+
+**`annoIva` ERA UNA CONST PRESA DA OGGI**, e la pagina si apriva sul
+trimestre **in corso**: giusto a novembre, e dal 1° gennaio quattro
+riquadri vuoti del 2027 con **nessuna strada per tornare al quarto
+trimestre 2026** — che è quello che si sta per liquidare.
+
+**Misurato prima di toccare niente**, e non è una cifra da pannello:
+
+| quarto trimestre 2026 | |
+|---|---|
+| IVA a debito, vendite | 8.131,82 € (303 righe) |
+| IVA a debito, quote dei corsi | 18.229,16 € (150) |
+| IVA a credito, acquisti | 22.575,78 € (316) |
+| **saldo da versare** | **3.785,20 €** |
+| primo trimestre 2027 | **nessuna riga** |
+
+**È L'UNICO ANNO DELL'APP SENZA IL SUO SELETTORE**, ed è il modo in cui
+si è trovato: dei tredici punti che ricavano l'anno da oggi, **dodici
+sono `useState`** — un valore di partenza con le sue frecce accanto — e
+solo questo era una `const`. Un anno che non si può muovere, nella
+pagina da cui si liquida l'IVA.
+
+**L'anno adesso si sceglie**, con le stesse frecce del mese della Cassa
+contanti: due selettori di periodo disegnati in due modi si leggono come
+due cose diverse. Gli anni fra cui ci si muove sono quelli in cui c'è
+qualcosa, **più quello del trimestre da liquidare** — a gennaio è l'anno
+prima, e senza di lui la freccia non ci arriverebbe.
+
+**E LA RIGA CHE CI PORTA È IL RIMEDIO VERO**, perché vale tutto l'anno e
+non solo a capodanno: il 20 aprile quello da liquidare è il primo
+trimestre, non il secondo appena cominciato. `trimestreDaLiquidare` dà
+l'**ultimo trimestre chiuso** e la pagina lo scrive con un tocco che lo
+apre — ma **solo quando non è già quello aperto**: una riga che c'è
+sempre si impara a saltare.
+
+**NON SI APRE da sola su quel trimestre**, ed è voluto: oggi si apre su
+quello in corso, con il perché scritto accanto, e ribaltare una scelta
+del titolare di nascosto è un'altra cosa dal correggere un guasto. La
+riga ce lo porta con un dito. **Resta da decidere** se debba aprirsi
+direttamente lì.
+
+**E LA PAGINA NON SCRIVE NESSUNA SCADENZA DI VERSAMENTO.** Stavo per
+farle dire «si liquida entro il 16 febbraio», a memoria, e **per il
+quarto trimestre non è così**: un trimestre chiuso è un fatto di
+calendario, quando si versa è diritto tributario. Una data sbagliata
+scritta dall'app è esattamente la cifra che nessuno mette in dubbio
+perché l'ha scritta l'app — è la regola per cui la guida
+dell'assistente non dice mai le cifre, e per cui qui il responsabile
+resta il titolare col suo commercialista. **Una guardia lo impedisce**,
+e rilegge il codice **senza i commenti**, perché la spiegazione qui
+sopra cita proprio la frase che vieta (già pagato il 24/11/2026).
+
+**Uno zero su un trimestre che deve ancora cominciare non è «niente da
+liquidare»**: adesso dice «non è ancora cominciato». È la lezione del
+trattino al posto dello zero del 03/12.
+
+**Quello che invece il capodanno NON rompe**, controllato prima di
+cercare altrove: la finestra dei dodici mesi della stima consumi passa
+da `mesiAvanti`, che fa aritmetica a dodici mesi; il riporto della cassa
+contanti confronta stringhe ISO (`"2026-12-31" < "2027-01-01"`) e le
+frecce del mese passano dal costruttore `Date`. Tutti e tre attraversano
+il 1° gennaio da sé. Il totale «dell'anno in corso» delle consulenze
+andrà a zero domani, e **è giusto**: è dichiarato come tale, accanto al
+totale di sempre.
+
+Nessuna migrazione, nessun dato toccato: questa pagina legge e basta.
+Prove in `prove/iva-trimestre-cambio-anno.test.jsx` (10): l'ultimo
+trimestre chiuso e i suoi bordi (gennaio, il 31 dicembre, il 1° aprile,
+una data che non si capisce), e la pagina **montata col 1° gennaio 2027
+addosso** — il 2027 vuoto, la riga che nomina il quarto trimestre 2026,
+il tocco che ci porta e fa comparire quei 220 € di IVA, le frecce che
+non vanno oltre l'anno in corso, e la riga che sparisce quando il
+trimestre è già aperto. Più le due **guardie sul sorgente**: l'anno resta
+uno stato, e nessuna scadenza di versamento. **Provate rosse** tutte e
+due le volte — togliendo la riga ne cadono 2, rimettendo la `const` ne
+cadono 3, guardia compresa.
+
+**Una cosa imparata scrivendole**, e serve a chi proverà un'altra pagina
+con una data addosso: `vi.useFakeTimers()` nudo congela anche
+`setTimeout`, cioè proprio quello con cui il banco aspetta che React
+disegni — le quattro prove montate andavano in timeout per un motivo che
+non c'entrava niente con la pagina. Si falsifica **solo `Date`**
+(`toFake: ["Date"]`). È il modo di provare un cambio d'anno senza
+scrivere una data a calendario dentro la prova, che in questo progetto
+è già scaduta tre volte.
+
 ## 5. Comandi
 
 ```bash
