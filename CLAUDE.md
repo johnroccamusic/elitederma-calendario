@@ -12569,6 +12569,88 @@ non c'entrava niente con la pagina. Si falsifica **solo `Date`**
 scrivere una data a calendario dentro la prova, che in questo progetto
 è già scaduta tre volte.
 
+### L'allegato di una fattura ricevuta: un link scaduto da 24 ore (31/12/2026)
+
+Il titolare, dalla scheda di una fattura ricevuta: «quando qui apro
+l'allegato di Fatture in Cloud mi dà errore». Quello che si apriva:
+
+```
+<Error><Code>ExpiredToken</Code>
+<Message>The provided token has expired.</Message></Error>
+```
+
+**NON ERA UN CASO: QUEL TASTO NON POTEVA RIUSCIRE.** Apriva
+`payload_raw.attachment_url`, cioè l'indirizzo com'era **il giorno del
+sync**. Misurato prima di toccare niente:
+
+| | |
+|---|---|
+| fatture ricevute in archivio | **856** |
+| con un `attachment_url` nel payload | **856** |
+| firmati Amazon, con `X-Amz-Expires` | **856** |
+| e quel valore è sempre | **86400**, ventiquattro ore |
+| con un'anteprima (`attachment_preview_url`) | **0** |
+| il cui allegato è un **XML** (la FatturaPA) | **856** |
+
+Ventiquattr'ore dal sync, e il sync più recente era del 29/12: fuori dal
+giorno in cui quella fattura è arrivata, il tasto rispondeva
+`ExpiredToken` **su tutte e 856**. La edge function lo diceva già nel suo
+commento — «l'URL non viene mai salvato in tabella, è temporaneo: si
+richiede fresco ad ogni click» — e il payload lo aveva salvato lo stesso.
+
+**E ANCHE FRESCO NON SAREBBE STATA LA FATTURA.** Tutti gli allegati sono
+XML e nessuno ha un'anteprima: aperto nel browser è l'albero grezzo —
+«Sembra che il file XML specificato non abbia un foglio di stile
+associato», che è la seconda cosa che si leggeva in quella scheda. Quindi
+la correzione non era «prendi l'indirizzo fresco»: era **mostrare la
+fattura**, che `renderaFatturaElettronicaHtml` sa già rendere leggibile.
+
+**ED ERA LA STESSA COSA SCRITTA TRE VOLTE.** «Vedi documento originale»
+esisteva in altri due punti — la finestra che associa un documento a una
+spesa, e «Nuova spesa» quando si importa da Fatture in Cloud — e **tutti
+e due facevano la cosa giusta**: chiedere l'allegato fresco e renderlo
+leggibile. La terza copia faceva un'altra cosa, ed è quella che si è
+rotta. Adesso il gesto sta in un posto solo
+(`src/spese/documento-fic.js`) e lo usano tutti e tre. È la famiglia del
+19/11, del 28/11 e del 03/12: **il difetto sta nel collegamento.**
+
+Quattro decisioni, e ognuna è un modo di sbagliare:
+
+- **la finestra si apre DENTRO il gesto, vuota**, e si riempie dopo:
+  aperta al ritorno dell'attesa, su iPhone la mangia il blocco dei popup
+  (lezione dei documenti evento del 22/10, ripagata l'1/12 su «Apri copia
+  firmata»). Qui l'attesa c'è per forza, perché l'allegato si chiede a
+  Fatture in Cloud. E dentro c'è scritto «Chiedo la fattura…»: una scheda
+  bianca per qualche secondo si legge come un guasto;
+- **l'XML già letto si riusa.** La scheda lo scarica all'apertura per
+  leggerne l'IBAN (19/12): il tasto apre **subito**, senza un secondo
+  giro per lo stesso file;
+- **il tasto c'è se il documento ha un `fic_id`**, non se nel payload era
+  rimasto un indirizzo: è a Fatture in Cloud che si chiede. E non si
+  chiama più «Apri l'allegato su Fatture in Cloud» — non porta là —, ma
+  **«Vedi documento originale»**, come negli altri due punti;
+- **un rifiuto si legge**, nella scheda e dentro la finestra, col motivo
+  che la funzione ha scritto nel corpo e non con «non-2xx»
+  (`dettaglioErroreFunzione`, la lezione dell'8/11).
+
+**Un difetto trovato per strada, ed è di sicurezza.** `renderaFattura‑
+ElettronicaHtml` fa l'escaping ovunque **tranne** nel ripiego di `euro()`:
+`Number.isFinite(n) ? … : (v || "—")` scriveva nell'HTML, grezzo, un
+valore che non è un numero — e quei valori arrivano dall'XML dello SdI,
+cioè da fuori. Corretto, e `esc` è stata spostata **sopra** `euro`: in
+questo file una const usata prima della sua riga è una trappola già
+pagata tre volte (qui funzionava per closure, ma non si lascia così).
+
+Nessuna migrazione, nessun dato toccato: questa è una lettura.
+Prove in `prove/allegato-fic-non-scade.test.jsx` (17): il gesto e i suoi
+bordi (l'XML riusato, il PDF che apre al suo indirizzo **senza opener**,
+il popup bloccato, il rifiuto che si legge, la finestra aperta vuota con
+`["", "_blank"]`), la scheda **montata e il tasto premuto davvero**, e le
+**tre guardie sul sorgente** — nessuno apre un indirizzo preso dal
+payload, i tre punti passano dal gesto scritto una volta sola, e l'XML
+non finisce nell'HTML senza escaping. **Provate rosse** tutte e tre:
+rimettendo il tasto di prima cadono **cinque** prove, guardia compresa.
+
 ## 5. Comandi
 
 ```bash

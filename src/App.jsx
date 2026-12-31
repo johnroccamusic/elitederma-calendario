@@ -3,6 +3,7 @@ import { supabase, leggiTutte } from "./supabase.js";
 import { numeroOperazioneBonifico, eCommissioneDiBonifico, catalogazioneCommissione } from "./spese/commissione-bonifico.js";
 import { buonoDaVerificare, buonoVerificato, dataIncassoVendita, buoniDaVerificare } from "./pos/buono-amazon.js";
 import { ibanDaFatturaElettronica, ibanInAnagrafica, testoVoceFic } from "./spese/iban-fattura.js";
+import { apriDocumentoOriginaleFic } from "./spese/documento-fic.js";
 import { regioneDaCitta, REGIONI } from "./comuni-regioni";
 // I mattoni condivisi vivono fuori di qui: li usa anche il modulo
 // "rientro materiali corso", e due copie degli stessi colori sarebbero
@@ -51186,18 +51187,15 @@ function PaginaRiconciliazione({
     });
   }
 
+  // L'allegato si chiede fresco e la finestra si apre DENTRO il gesto:
+  // il perche' di tutte e due sta in src/spese/documento-fic.js, dove il
+  // gesto e' scritto una volta per i tre punti che lo offrono.
   async function vediDocumentoOriginale() {
     if (!documento?.fic_id) return;
     setCaricandoAllegato(true);
-    const { data, error } = await supabase.functions.invoke("fic-documento-allegato", { body: { ficId: documento.fic_id } });
+    const { ok, errore } = await apriDocumentoOriginaleFic(documento.fic_id, { renderHtml: renderaFatturaElettronicaHtml });
     setCaricandoAllegato(false);
-    if (error || data?.errore) { window.alert("Errore: " + (data?.errore || error.message)); return; }
-    if (data.tipo === "xml") {
-      const html = renderaFatturaElettronicaHtml(data.xml);
-      window.open(URL.createObjectURL(new Blob([html], { type: "text/html" })), "_blank");
-      return;
-    }
-    window.open(data.url, "_blank");
+    if (!ok) window.alert("Errore: " + errore);
   }
 
   // genera le scadenze passive dal documento (§3 "si genera dal
@@ -55124,6 +55122,9 @@ export function ModaleOriginaleFic({ fattura, fornitori = [], onChiudi }) {
   const [ibanXml, setIbanXml] = useState(null);
   const [ibanErrore, setIbanErrore] = useState("");
   const [urlAllegatoFresco, setUrlAllegatoFresco] = useState(null);
+  // L'XML si tiene: e' la fattura stessa, e il tasto qui sotto la apre
+  // senza chiedere un'altra volta a Fatture in Cloud lo stesso file.
+  const [xmlAllegato, setXmlAllegato] = useState(null);
   useEffect(() => {
     let vivo = true;
     if (!fattura?.fic_id) { setIbanXml([]); return undefined; }
@@ -55133,6 +55134,7 @@ export function ModaleOriginaleFic({ fattura, fornitori = [], onChiudi }) {
         if (!vivo) return;
         if (error || data?.errore) { setIbanErrore(data?.errore || "non sono riuscito a leggere la fattura elettronica"); setIbanXml([]); return; }
         if (data?.tipo === "url" && data.url) setUrlAllegatoFresco(data.url);
+        if (data?.tipo === "xml") setXmlAllegato(data.xml);
         setIbanXml(data?.tipo === "xml" ? ibanDaFatturaElettronica(data.xml) : []);
       } catch {
         if (vivo) { setIbanErrore("non sono riuscito a leggere la fattura elettronica"); setIbanXml([]); }
@@ -55140,6 +55142,27 @@ export function ModaleOriginaleFic({ fattura, fornitori = [], onChiudi }) {
     })();
     return () => { vivo = false; };
   }, [fattura?.fic_id]);
+
+  // «QUANDO QUI APRO L'ALLEGATO DI FATTURE IN CLOUD MI DA' ERRORE»
+  // (31/12/2026). Questo tasto apriva `payload_raw.attachment_url`, cioe'
+  // l'indirizzo com'era al sync: un link firmato di Amazon che scade dopo
+  // 24 ore (`X-Amz-Expires=86400` su tutte e 856 le fatture in archivio).
+  // Si leggeva «ExpiredToken», e non era un caso: fuori dal giorno del
+  // sync quel tasto non poteva riuscire su nessuna fattura. Adesso
+  // l'allegato si chiede fresco, come gia' facevano gli altri due punti
+  // che lo offrono — vedi src/spese/documento-fic.js.
+  const [apreAllegato, setApreAllegato] = useState(false);
+  const [erroreAllegato, setErroreAllegato] = useState("");
+  async function apriOriginale() {
+    setApreAllegato(true);
+    setErroreAllegato("");
+    const { ok, errore } = await apriDocumentoOriginaleFic(fattura?.fic_id, {
+      xmlGiaLetto: xmlAllegato,
+      renderHtml: renderaFatturaElettronicaHtml,
+    });
+    setApreAllegato(false);
+    if (!ok) setErroreAllegato(errore);
+  }
 
   // Un valore che arriva da FIC come oggetto (la valuta, per esempio) non
   // si disegna com'e': era il crash del 31/12/2026, «L'applicazione ha
@@ -55198,7 +55221,7 @@ export function ModaleOriginaleFic({ fattura, fornitori = [], onChiudi }) {
                 : `Nella fattura non è scritto nessun IBAN${ibanErrore ? ` (${ibanErrore})` : ""}, e sull’anagrafica del fornitore non ce n’è uno.`}
               {urlAllegatoFresco && (
                 <div style={{ marginTop: 8 }}>
-                  <Button onClick={() => window.open(urlAllegatoFresco, "_blank", "noopener")}>Apri la fattura</Button>
+                  <Button onClick={apriOriginale} disabled={apreAllegato}>{apreAllegato ? "Apro…" : "Apri la fattura"}</Button>
                 </div>
               )}
             </div>
@@ -55272,9 +55295,18 @@ export function ModaleOriginaleFic({ fattura, fornitori = [], onChiudi }) {
               </>
             )}
 
-            {(p.attachment_url || p.attachment_preview_url) && (
+            {/* Il tasto c'e' se il documento ha un collegamento a Fatture
+                in Cloud, non se nel payload era rimasto un indirizzo: e'
+                di la' che si chiede l'allegato, e quello salvato e'
+                scaduto il giorno dopo il sync. */}
+            {fattura?.fic_id && (
               <div style={{ marginTop: 16 }}>
-                <Button onClick={() => window.open(p.attachment_url || p.attachment_preview_url, "_blank", "noopener")}>Apri l’allegato su Fatture in Cloud</Button>
+                <Button onClick={apriOriginale} disabled={apreAllegato}>
+                  {apreAllegato ? "Apro…" : "Vedi documento originale"}
+                </Button>
+                {erroreAllegato && (
+                  <div style={{ ...fontBody, fontSize: 12, color: "#B3261E", marginTop: 8, lineHeight: 1.45 }}>{erroreAllegato}</div>
+                )}
               </div>
             )}
           </>
@@ -91140,7 +91172,11 @@ function PaginaCatalogoCategorieCosti({ costiCategorie, costiSottocategorie, spe
 function renderaFatturaElettronicaHtml(xmlTesto) {
   const doc = new DOMParser().parseFromString(xmlTesto, "text/xml");
   const testo = (tag, radice = doc) => radice.getElementsByTagName(tag)[0]?.textContent?.trim() || "";
-  const euro = (v) => { const n = Number(v); return Number.isFinite(n) ? n.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €" : (v || "—"); };
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // Il ripiego di `euro` finisce nell'HTML come tutto il resto, quindi
+  // passa dall'escaping: un valore che non e' un numero arriva dall'XML
+  // dello SdI, cioe' da fuori, e scritto grezzo sarebbe una porta aperta.
+  const euro = (v) => { const n = Number(v); return Number.isFinite(n) ? n.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €" : (esc(v) || "—"); };
   const dataIt = (iso) => { if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso || "—"; const [a, m, g] = iso.slice(0, 10).split("-"); return `${g}/${m}/${a}`; };
 
   const cedente = doc.getElementsByTagName("CedentePrestatore")[0];
@@ -91179,7 +91215,6 @@ function renderaFatturaElettronicaHtml(xmlTesto) {
   }));
   const condizioniPagamento = testo("CondizioniPagamento", doc.getElementsByTagName("DatiPagamento")[0]);
 
-  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   return `<!doctype html><html lang="it"><head><meta charset="utf-8"><title>${esc(fornitoreNome)} — ${esc(numeroDoc)}</title>
 <style>
@@ -91342,16 +91377,9 @@ function PaginaSpesaForm({ spesaId, prefill, corsi, location, corsiDate, eventi,
   async function vediDocumentoOriginaleFic() {
     if (!prefill?.ficDocumentoId) return;
     setCaricandoAllegatoFic(true);
-    const { data, error } = await supabase.functions.invoke("fic-documento-allegato", { body: { ficId: prefill.ficDocumentoId } });
+    const { ok, errore } = await apriDocumentoOriginaleFic(prefill.ficDocumentoId, { renderHtml: renderaFatturaElettronicaHtml });
     setCaricandoAllegatoFic(false);
-    if (error || data?.errore) { window.alert("Errore: " + (data?.errore || error.message)); return; }
-    if (data.tipo === "xml") {
-      const html = renderaFatturaElettronicaHtml(data.xml);
-      const blobUrl = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-      window.open(blobUrl, "_blank");
-      return;
-    }
-    window.open(data.url, "_blank");
+    if (!ok) window.alert("Errore: " + errore);
   }
 
   const ivaBloccata = esenteIva || !!naturaFiscale;
