@@ -12641,6 +12641,27 @@ cioè da fuori. Corretto, e `esc` è stata spostata **sopra** `euro`: in
 questo file una const usata prima della sua riga è una trappola già
 pagata tre volte (qui funzionava per closure, ma non si lascia così).
 
+**E LA SERA STESSA IL TASTO HA DETTO UNA COSA VERA E ILLEGGIBILE.**
+Premuto in produzione, il riquadro ha mostrato un muro di HTML:
+`<!DOCTYPE html>…<title>Servizio temporaneamente non disponibile</title>…`.
+Il motivo era giusto e importante — **Fatture in Cloud sospeso dalle
+17.00 del 31/12 alle 13.00 dell'1/1/2027** per interventi di sicurezza —
+e nessuno l'avrebbe letto. Succede perché una edge function che parla
+con un servizio esterno riporta il corpo della risposta così com'è
+(«Fatture in Cloud ha risposto 503: …»), e quel corpo, a servizio giù,
+è la sua pagina di cortesia.
+
+`testoLeggibile` (in `src/errore-funzione.js`, quindi **per ogni
+fornitore** — Woo, Stripe, Resend — e non solo per questo tasto) tiene
+il testo e butta i tag: il `<body>` se c'è, perché il titolo di una
+pagina ripete quasi sempre la prima riga e **letto due volte sembra un
+difetto**; quello che viene **prima** dell'HTML resta intatto, perché è
+la frase nostra che dice chi ha risposto e con quale codice; oltre i 400
+caratteri si accorcia, e una pagina fatta di solo script non diventa un
+errore muto. Un messaggio normale torna **identico**, anche se contiene
+un `<`: la pulizia scatta solo davanti a qualcosa che ha la forma di
+HTML.
+
 Nessuna migrazione, nessun dato toccato: questa è una lettura.
 Prove in `prove/allegato-fic-non-scade.test.jsx` (17): il gesto e i suoi
 bordi (l'XML riusato, il PDF che apre al suo indirizzo **senza opener**,
@@ -12649,7 +12670,9 @@ il popup bloccato, il rifiuto che si legge, la finestra aperta vuota con
 **tre guardie sul sorgente** — nessuno apre un indirizzo preso dal
 payload, i tre punti passano dal gesto scritto una volta sola, e l'XML
 non finisce nell'HTML senza escaping. **Provate rosse** tutte e tre:
-rimettendo il tasto di prima cadono **cinque** prove, guardia compresa.
+rimettendo il tasto di prima cadono **cinque** prove, guardia compresa. Le sei
+prove di `testoLeggibile` stanno in `prove/errore-funzione.test.jsx`
+(14), **provate rosse**: senza la pulizia ne cadono quattro.
 
 ## 5. Comandi
 

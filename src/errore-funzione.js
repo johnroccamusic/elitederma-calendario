@@ -101,7 +101,10 @@ export async function dettaglioErroreFunzione(error) {
   else if (senzaRisposta) testo = SENZA_RISPOSTA;
   else if (corpo?.message) testo = String(corpo.message);
   else testo = error?.message || "Non riuscito.";
-  return { testo, nonPubblicata, senzaRisposta, stato };
+  // Un motivo che riporta la risposta di un servizio esterno puo' essere
+  // una pagina HTML intera: si legge il testo, non i tag (vedi
+  // `testoLeggibile`). Un messaggio normale non cambia di una virgola.
+  return { testo: testoLeggibile(testo), nonPubblicata, senzaRisposta, stato };
 }
 
 /** Il solo motivo, per i punti che non hanno bisogno del resto. */
@@ -139,4 +142,61 @@ export async function forseNonPubblicata(error) {
 export function statoErroreFunzione(error) {
   const s = error?.context?.status;
   return typeof s === "number" ? s : null;
+}
+
+// UN MESSAGGIO CHE E' UNA PAGINA HTML NON SI LEGGE (31/12/2026).
+//
+// Il titolare, premendo «Vedi documento originale» la sera del 31/12:
+// nel riquadro dell'errore gli e' comparso un muro di HTML grezzo —
+// `<!DOCTYPE html>…<title>Servizio temporaneamente non disponibile</title>…`.
+// Il motivo era vero e importante (Fatture in Cloud sospeso fino alle
+// 13.00 dell'1/1/2027 per interventi di sicurezza) ed era illeggibile.
+//
+// Succede perche' una edge function che parla con un servizio esterno
+// riporta il corpo della risposta cosi' com'e' — «Fatture in Cloud ha
+// risposto 503: <corpo>» — e quel corpo, quando il servizio e' giu', e'
+// la sua pagina di cortesia. Vale per qualunque fornitore (Woo, Stripe,
+// Resend): per questo la pulizia sta qui e non in un punto solo.
+//
+// Si toglie il contorno e si tiene quello che una persona leggerebbe:
+// il testo del `<body>` se c'e' (cosi' il titolo non si ripete due
+// volte), altrimenti tutto il resto senza tag. Quello che viene PRIMA
+// dell'HTML — la frase della nostra funzione, che dice chi ha risposto
+// e con quale codice — resta intatta: e' la parte che dice dove
+// guardare.
+const LIMITE_TESTO = 400;
+const ENTITA = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'", "#x27": "'" };
+
+/**
+ * Il testo leggibile di un messaggio che potrebbe essere una pagina.
+ * Un messaggio normale torna identico: la pulizia scatta solo davanti a
+ * qualcosa che ha la forma di HTML, o un errore che nomina un `<` lo
+ * perderebbe.
+ */
+export function testoLeggibile(grezzo) {
+  const s = String(grezzo ?? "");
+  const taglio = s.search(/<\s*(?:!doctype|html|head|body|title|div|p|br|span|h[1-6]|script|style)\b/i);
+  if (taglio < 0) return s;
+  const prefisso = s.slice(0, taglio).trim();
+  const resto = s.slice(taglio);
+  // Il `<body>` se c'e': il titolo della pagina ripete quasi sempre la
+  // prima riga, e letta due volte sembra un difetto.
+  const corpo = resto.match(/<body\b[^>]*>([\s\S]*?)<\/body\s*>/i)?.[1] ?? resto;
+  const senzaTag = corpo
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<[^>]*>/g, " ");
+  const testo = senzaTag
+    .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (tutto, nome) => {
+      const k = String(nome).toLowerCase();
+      if (ENTITA[k] !== undefined) return ENTITA[k];
+      const num = /^#x/.test(k) ? parseInt(k.slice(2), 16) : /^#/.test(k) ? parseInt(k.slice(1), 10) : NaN;
+      return Number.isFinite(num) ? String.fromCodePoint(num) : tutto;
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+  // Una pagina senza nessun testo (solo script, o una grafica) non si
+  // riduce al nulla: meglio il grezzo accorciato che un errore muto.
+  const utile = testo || resto.replace(/\s+/g, " ").trim();
+  const corto = utile.length > LIMITE_TESTO ? utile.slice(0, LIMITE_TESTO - 1).trimEnd() + "…" : utile;
+  return prefisso ? `${prefisso} ${corto}`.trim() : corto;
 }

@@ -38,7 +38,7 @@
 // Adesso il gesto e' uno solo e sta qui: e' la famiglia di difetti che
 // questo progetto paga da mesi, «il difetto sta nel collegamento».
 import { supabase } from "../supabase.js";
-import { dettaglioErroreFunzione } from "../errore-funzione.js";
+import { dettaglioErroreFunzione, testoLeggibile } from "../errore-funzione.js";
 
 /**
  * LA FINESTRA SI APRE DENTRO IL GESTO, VUOTA, e si riempie dopo.
@@ -152,7 +152,10 @@ export async function apriDocumentoOriginaleFic(ficId, opzioni = {}) {
     // Il motivo vero sta nel corpo della risposta, non in `error.message`
     // (la lezione dell'8/11/2026): senza questo si legge sempre «Edge
     // Function returned a non-2xx status code», che non dice niente.
-    const errore = data?.errore || (await dettaglioErroreFunzione(error)).testo;
+    // `testoLeggibile`: quando il servizio esterno e' giu' risponde con la
+    // sua pagina di cortesia, e quel corpo arriva fin qui dentro il motivo
+    // (31/12/2026, Fatture in Cloud sospeso fino alle 13.00 dell'1/1).
+    const errore = testoLeggibile(data?.errore) || (await dettaglioErroreFunzione(error)).testo;
     scriviErroreNellaFinestra(finestra, errore);
     return { ok: false, errore };
   }
