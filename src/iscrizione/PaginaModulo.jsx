@@ -57,6 +57,7 @@ import { nomiStati } from "../comuni-regioni.js";
 import { elencoResidenza, formattaFiscale, ITALIA } from "./residenza.js";
 import { cascataResidenza } from "./cascata-residenza.js";
 import { DAL_CODICE } from "./testi.js";
+import { ABILITAZIONI, CHIAVE_ABILITAZIONI, testoAbilitazioni } from "./clausola-abilitazioni.js";
 import { serveAvvioImmediato } from "./regole-recesso.js";
 
 const etichettaDi = (k) => PER_CHIAVE[k]?.etichetta || k;
@@ -473,6 +474,42 @@ export function Dichiarazione({ casella, segnata, onCambia, spenta = false }) {
   );
 }
 
+// LA DICHIARAZIONE SULLE ABILITAZIONI PROFESSIONALI (31/12/2026).
+//
+// Il testo si legge PER INTERO, sempre: niente tendina e niente link,
+// perche' e' una cosa che si sottoscrive. Sotto, una casella sua, mai
+// spuntata in partenza, con l'etichetta dettata dal titolare. Stessi
+// colori e stessa misura delle altre dichiarazioni.
+export function ClausolaAbilitazioni({ segnata, onCambia, spenta = false }) {
+  return (
+    <div data-clausola-abilitazioni style={{
+      margin: "10px 0", padding: "12px 12px 4px", borderRadius: 10,
+      border: `1px solid ${CREAM_BORDER}`, background: "#FFFDF8", opacity: spenta ? 0.45 : 1,
+    }}>
+      <div style={{ ...fontDisplay, fontSize: 12.5, fontWeight: 700, color: NAVY, marginBottom: 6 }}>
+        {ABILITAZIONI.titolo}<span style={{ color: "#B3261E" }}> *</span>
+      </div>
+      {ABILITAZIONI.paragrafi.map((p, i) => (
+        <p key={i} style={{ fontSize: 12.5, color: GRAFITE, lineHeight: 1.6, margin: "0 0 8px" }}>{p}</p>
+      ))}
+      <label style={{
+        display: "flex", gap: 12, alignItems: "flex-start", cursor: spenta ? "default" : "pointer",
+        padding: "10px 0", borderTop: `1px solid ${CREAM_BORDER}`,
+      }}>
+        <input
+          type="checkbox" checked={segnata} onChange={onCambia} disabled={spenta}
+          aria-label={ABILITAZIONI.etichetta}
+          style={{ width: 20, height: 20, flex: "0 0 auto", marginTop: 2, accentColor: NAVY }}
+        />
+        <span style={{ fontSize: 12.5, fontWeight: 700, color: NAVY, lineHeight: 1.6 }}>{ABILITAZIONI.etichetta}</span>
+      </label>
+      {!spenta && !segnata && (
+        <div style={{ fontSize: 12, color: "#B3261E", lineHeight: 1.5, paddingBottom: 8 }}>{ABILITAZIONI.errore}</div>
+      )}
+    </div>
+  );
+}
+
 export default function PaginaModulo({ token }) {
   const [dati, setDati] = useState(null);
   // DUE GUASTI DIVERSI, E NON VANNO NELLA STESSA SCATOLA.
@@ -752,9 +789,13 @@ export default function PaginaModulo({ token }) {
   for (const c of caselle) {
     if (c.tipo !== "facoltativa" && !spunte[c.chiave]) mancanti.push(c.etichetta);
   }
+  // LA DICHIARAZIONE SULLE ABILITAZIONI (31/12/2026): obbligatoria, con
+  // una casella sua. La rifiuta anche il server (`senza_abilitazioni`).
+  if (!spunte[CHIAVE_ABILITAZIONI]) mancanti.push(ABILITAZIONI.titolo);
   const puoSpedire = mancanti.length === 0 && !spedendo;
 
   async function spedisci() {
+    if (!spunte[CHIAVE_ABILITAZIONI]) { setErroreInvio(ABILITAZIONI.errore); return; }
     setSpedendo(true); setErroreInvio("");
     try {
       const cartella = token.slice(0, 16);
@@ -807,6 +848,10 @@ export default function PaginaModulo({ token }) {
             etichetta: testi.consensi.informativaEtichetta,
             rimando: testi.consensi.informativaRimando,
           },
+          // la clausola com'era sulla pagina: il server salva comunque la
+          // SUA, con la sua ora — questa vale solo se il server dovesse
+          // ricadere sul testo del browser
+          abilitazioni: { versione: ABILITAZIONI.versione, titolo: ABILITAZIONI.titolo, etichetta: ABILITAZIONI.etichetta, testo: testoAbilitazioni() },
           firmato_il: new Date().toISOString(),
         },
       });
@@ -1111,10 +1156,26 @@ export default function PaginaModulo({ token }) {
             </div>
           )}
           {caselle.filter((c) => c.tipo !== "facoltativa").map((c) => (
-            <Dichiarazione key={c.chiave} casella={c} segnata={!!spunte[c.chiave]}
-              spenta={!regolamentoLetto}
-              onCambia={() => setSpunte((v) => ({ ...v, [c.chiave]: !v[c.chiave] }))} />
+            <React.Fragment key={c.chiave}>
+              <Dichiarazione casella={c} segnata={!!spunte[c.chiave]}
+                spenta={!regolamentoLetto}
+                onCambia={() => setSpunte((v) => ({ ...v, [c.chiave]: !v[c.chiave] }))} />
+              {/* LA CLAUSOLA NUOVA STA SUBITO SOTTO la casella del
+                  regolamento, che e' quella che gia' dice «l'attestato
+                  non costituisce abilitazione professionale»: chi legge
+                  trova le due cose una dopo l'altra. */}
+              {c.chiave === "regolamento" && (
+                <ClausolaAbilitazioni segnata={!!spunte[CHIAVE_ABILITAZIONI]} spenta={!regolamentoLetto}
+                  onCambia={() => setSpunte((v) => ({ ...v, [CHIAVE_ABILITAZIONI]: !v[CHIAVE_ABILITAZIONI] }))} />
+              )}
+            </React.Fragment>
           ))}
+          {/* se la casella del regolamento un giorno sparisse dal testo,
+              la clausola non deve sparire con lei */}
+          {!caselle.some((c) => c.chiave === "regolamento") && (
+            <ClausolaAbilitazioni segnata={!!spunte[CHIAVE_ABILITAZIONI]} spenta={!regolamentoLetto}
+              onCambia={() => setSpunte((v) => ({ ...v, [CHIAVE_ABILITAZIONI]: !v[CHIAVE_ABILITAZIONI] }))} />
+          )}
           {caselle.some((c) => c.tipo === "facoltativa") && (
             <div style={{ marginTop: 18, paddingTop: 14, borderTop: `1px solid ${CREAM_BORDER}` }}>
               <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>{testi.consensi.titoloFacoltative}</div>
@@ -1130,7 +1191,7 @@ export default function PaginaModulo({ token }) {
         <div style={pannello}>
           <IntestazioneArea>{testi.consensi.firmaEtichetta || "Firma"}</IntestazioneArea>
           <div style={{ fontSize: 12, color: MUTED, marginBottom: 10, lineHeight: 1.55 }}>
-            Firmando accetti il regolamento e l'informativa qui sopra.
+            Firmando accetti il regolamento, l'informativa e le dichiarazioni qui sopra.
           </div>
           {/* La firma compare dopo il regolamento, non prima. Una lavagna
               per firmare messa sotto a un testo mai aperto e' un invito a
