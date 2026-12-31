@@ -8994,6 +8994,22 @@ sul terminale si riconosce per assenza: `metodo_pagamento = 'pos'` e
 `pagamento_codice` nullo — che è l'unico modo in cui una carta può stare
 in archivio senza un pagamento provato.
 
+**E dal 21/12/2026 il buono si conferma anche dall'elenco delle vendite
+al banco, e solo da confermato è un incasso** (deciso dal titolare). Fino
+ad allora una vendita col buono entrava in prima nota il giorno stesso,
+anche se nessuno aveva visto i soldi: misurato, **7 vendite su 10 mai
+confermate, 1.289,30 €** (3 consegnate in aula, che la conferma della
+logistica non poteva nemmeno raggiungere). Adesso, nella colonna Incasso,
+sotto «Buono Amazon» c'è **«Conferma ricezione»** (solo chi amministra; le
+altre vedono «Da confermare»): si sceglie il giorno in cui il buono è
+arrivato e si scrive la stessa `pagamento_verificato_il` della logistica
+(a mezzogiorno UTC, così a Roma è sempre quel giorno). **La prima nota
+legge `dataIncassoInPrimaNota`**: un buono non confermato non c'è, uno
+confermato entra nel giorno della conferma. Nel cassetto dei contanti e
+nella busta il buono non entra mai, come prima (`incassaContanti`). I
+resi non aspettano conferme. Prove in
+`prove/buono-amazon-conferma-ricezione.test.jsx`.
+
 **Il buono Amazon si verifica in logistica (23/10/2026, deciso dal
 titolare).** L'ordine pagato con buono arriva in Ordini in arrivo con il
 tasto **«In attesa di verifica pagamento»**; chi lo preme dichiara di
