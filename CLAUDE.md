@@ -12499,18 +12499,24 @@ due cose diverse. Gli anni fra cui ci si muove sono quelli in cui c'è
 qualcosa, **più quello del trimestre da liquidare** — a gennaio è l'anno
 prima, e senza di lui la freccia non ci arriverebbe.
 
-**E LA RIGA CHE CI PORTA È IL RIMEDIO VERO**, perché vale tutto l'anno e
-non solo a capodanno: il 20 aprile quello da liquidare è il primo
-trimestre, non il secondo appena cominciato. `trimestreDaLiquidare` dà
-l'**ultimo trimestre chiuso** e la pagina lo scrive con un tocco che lo
-apre — ma **solo quando non è già quello aperto**: una riga che c'è
-sempre si impara a saltare.
+**E SI APRE SUL TRIMESTRE DA LIQUIDARE**, deciso dal titolare lo stesso
+giorno, messo davanti alla scelta: «sì, sul trimestre da liquidare».
+Prima si apriva su quello **in corso**, ed era il difetto sotto il
+difetto — **un trimestre in corso non si liquida**: è metà di un conto, e
+il numero grande che si leggeva entrando era quello che non serviva a
+nessuno. `trimestreDaLiquidare` dà l'**ultimo trimestre chiuso**, anno
+compreso, e la pagina ci si apre: a gennaio il quarto dell'anno prima, il
+20 aprile il primo, non il secondo appena cominciato.
 
-**NON SI APRE da sola su quel trimestre**, ed è voluto: oggi si apre su
-quello in corso, con il perché scritto accanto, e ribaltare una scelta
-del titolare di nascosto è un'altra cosa dal correggere un guasto. La
-riga ce lo porta con un dito. **Resta da decidere** se debba aprirsi
-direttamente lì.
+**Quello in corso resta a un tocco** — il suo riquadro è lì accanto e le
+frecce portano all'anno di oggi — e **la riga diventa la via di
+ritorno**: compare solo quando ci si è spostati altrove, perché una riga
+che c'è sempre si impara a saltare.
+
+**`daLiquidare` sta PRIMA dei due `useState` che lo leggono**, e una
+guardia lo pretende: in questo file una const usata prima della sua riga
+non dà un avviso, dà la pagina che non si apre — pagato il 28/10, il
+19/11 e il 25/11.
 
 **E LA PAGINA NON SCRIVE NESSUNA SCADENZA DI VERSAMENTO.** Stavo per
 farle dire «si liquida entro il 16 febbraio», a memoria, e **per il
@@ -12537,16 +12543,22 @@ andrà a zero domani, e **è giusto**: è dichiarato come tale, accanto al
 totale di sempre.
 
 Nessuna migrazione, nessun dato toccato: questa pagina legge e basta.
-Prove in `prove/iva-trimestre-cambio-anno.test.jsx` (10): l'ultimo
+Prove in `prove/iva-trimestre-cambio-anno.test.jsx` (13): l'ultimo
 trimestre chiuso e i suoi bordi (gennaio, il 31 dicembre, il 1° aprile,
 una data che non si capisce), e la pagina **montata col 1° gennaio 2027
-addosso** — il 2027 vuoto, la riga che nomina il quarto trimestre 2026,
-il tocco che ci porta e fa comparire quei 220 € di IVA, le frecce che
-non vanno oltre l'anno in corso, e la riga che sparisce quando il
-trimestre è già aperto. Più le due **guardie sul sorgente**: l'anno resta
-uno stato, e nessuna scadenza di versamento. **Provate rosse** tutte e
-due le volte — togliendo la riga ne cadono 2, rimettendo la `const` ne
-cadono 3, guardia compresa.
+addosso** — si apre già sul quarto trimestre 2026 e quei 220 € di IVA si
+leggono senza premere niente, le frecce che non vanno oltre l'anno in
+corso, la riga di ritorno che compare solo spostandosi e riporta
+indietro, e «non è ancora cominciato» che si legge passando all'anno in
+corso. Più le tre **guardie sul sorgente**: l'anno resta uno stato, si
+apre sul trimestre da liquidare (con `daLiquidare` dichiarato prima dei
+suoi usi), e nessuna scadenza di versamento. **Provate rosse** tre volte
+— togliendo la riga ne cadono 2, rimettendo la `const` dell'anno 3,
+rimettendo l'apertura sul trimestre in corso **5**, guardia compresa.
+
+**Due prove sono state riscritte**, col perché accanto: inchiodavano la
+regola di mezz'ora prima — «il 1° gennaio si apre sul 2027 e offre la
+riga per tornare indietro» — e dovevano cadere.
 
 **Una cosa imparata scrivendole**, e serve a chi proverà un'altra pagina
 con una data addosso: `vi.useFakeTimers()` nudo congela anche

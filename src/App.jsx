@@ -44254,17 +44254,26 @@ function PaginaGestioneIva({ venditeShop, prodottiShop, vociShopClassificazione,
   // ieri si apriva sul trimestre in corso dell'anno in corso: giusto a
   // novembre, e dal 1 gennaio quattro riquadri vuoti del 2027 senza
   // nessuna strada per tornare al quarto trimestre dell'anno prima, che
-  // e' quello che si sta per liquidare. Si apre ancora sul trimestre in
-  // corso — quella scelta non si ribalta di nascosto — ma adesso l'anno
-  // si muove, e la riga qui sotto porta al trimestre chiuso con un tocco.
+  // e' quello che si sta per liquidare.
+  //
+  // SI APRE SUL TRIMESTRE DA LIQUIDARE, deciso dal titolare il
+  // 31/12/2026 («sì, sul trimestre da liquidare»). Prima si apriva su
+  // quello IN CORSO, e un trimestre in corso non si liquida: e' meta'
+  // di un conto, e il numero grande che si legge entrando era quello
+  // che non serviva a nessuno. Adesso si entra gia' sull'ultimo
+  // trimestre CHIUSO — a gennaio il quarto dell'anno prima, anno
+  // compreso — ed e' la ragione per cui si entra qui.
+  //
+  // Quello in corso resta a un tocco: il suo riquadro e' li' accanto, e
+  // le frecce portano all'anno di oggi.
   const oggiIso = dataOggiStr();
-  const [annoIva, setAnnoIva] = useState(() => Number(oggiIso.slice(0, 4)));
-  const [trimestreScelto, setTrimestreScelto] = useState(() => Math.floor((new Date().getMonth()) / 3));
+  const daLiquidare = trimestreDaLiquidare(oggiIso);
+  const [annoIva, setAnnoIva] = useState(() => daLiquidare?.anno ?? Number(oggiIso.slice(0, 4)));
+  const [trimestreScelto, setTrimestreScelto] = useState(() => daLiquidare?.indice ?? trimestreDi(oggiIso) ?? 0);
   // Gli anni fra cui ci si puo' muovere: quelli in cui c'e' qualcosa, piu'
   // quello in corso e quello del trimestre da liquidare — a gennaio
   // quest'ultimo e' l'anno prima, e senza di lui la freccia non ci
   // arriverebbe.
-  const daLiquidare = trimestreDaLiquidare(oggiIso);
   const anniIva = useMemo(() => {
     const annoOggi = Number(oggiIso.slice(0, 4));
     const trovati = new Set([annoOggi]);
@@ -44280,7 +44289,9 @@ function PaginaGestioneIva({ venditeShop, prodottiShop, vociShopClassificazione,
   );
   const tScelto = ivaAnno.trimestri[trimestreScelto] || ivaAnno.trimestri[0];
   // la riga compare SOLO quando il trimestre da liquidare non e' quello
-  // gia' aperto: una riga che c'e' sempre si impara a saltare
+  // gia' aperto: una riga che c'e' sempre si impara a saltare. Da quando
+  // la pagina si apre gia' li', e' la via di RITORNO per chi si e'
+  // spostato a guardare un altro trimestre.
   const mostraDaLiquidare = daLiquidare && !(daLiquidare.anno === annoIva && daLiquidare.indice === trimestreScelto);
   const apriDaLiquidare = () => {
     if (!daLiquidare) return;

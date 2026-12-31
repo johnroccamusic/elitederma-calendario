@@ -74,17 +74,34 @@ const apri = () => monta(
 );
 
 describe("la pagina dell'IVA al cambio d'anno", () => {
-  it("il 1 gennaio si apre sul 2027 vuoto, ma dice dov'e' il trimestre da liquidare e ce lo porta", async () => {
+  // RISCRITTA il 31/12/2026, su decisione del titolare: «sì, sul
+  // trimestre da liquidare». Prima pretendeva che il 1 gennaio la pagina
+  // si aprisse sul 2027 e offrisse la riga per tornare indietro —
+  // inchiodava la regola di prima, e doveva cadere.
+  it("il 1 gennaio si apre GIA' sul quarto trimestre dell'anno prima, dove c'e' l'IVA da liquidare", async () => {
     fingiOggi(2027, 0, 1);
     const p = await apri();
+    expect(p.nodo.querySelector('[data-campo="anno-iva"]').textContent).toBe("2026");
+    expect(p.testo()).toMatch(/Quarto trimestre 2026/);
+    // l'IVA di quella vendita si legge entrando, senza premere niente
+    expect(p.testo()).toMatch(/220/);
+    // e la riga di ritorno non c'è: ci siamo già
+    expect(p.nodo.querySelector('[data-campo="porta-al-trimestre-chiuso"]')).toBeNull();
+    await p.smonta();
+  });
+
+  it("spostandosi altrove, la riga diventa la via di ritorno al trimestre da liquidare", async () => {
+    fingiOggi(2027, 0, 1);
+    const p = await apri();
+    // si va a guardare l'anno in corso
+    const avanti = [...p.nodo.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Anno successivo");
+    await clicca(avanti);
     expect(p.nodo.querySelector('[data-campo="anno-iva"]').textContent).toBe("2027");
     const riga = p.nodo.querySelector('[data-campo="porta-al-trimestre-chiuso"]');
-    expect(riga, "la riga che porta al trimestre chiuso non c'è").toBeTruthy();
+    expect(riga, "spostandosi, la riga di ritorno non compare").toBeTruthy();
     expect(riga.textContent).toMatch(/quarto trimestre 2026/i);
     await clicca(riga);
     expect(p.nodo.querySelector('[data-campo="anno-iva"]').textContent).toBe("2026");
-    // e adesso l'IVA di quella vendita si legge
-    expect(p.testo()).toMatch(/Quarto trimestre 2026/);
     expect(p.testo()).toMatch(/220/);
     await p.smonta();
   });
@@ -92,31 +109,52 @@ describe("la pagina dell'IVA al cambio d'anno", () => {
   it("l'anno si muove con le frecce, e non oltre l'anno in corso", async () => {
     fingiOggi(2027, 0, 1);
     const p = await apri();
-    const indietro = [...p.nodo.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Anno precedente");
-    const avanti = [...p.nodo.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Anno successivo");
-    expect(indietro && avanti, "mancano le frecce dell'anno").toBeTruthy();
-    expect(avanti.disabled, "si può andare oltre l'anno in corso").toBe(true);
-    await clicca(indietro);
-    expect(p.nodo.querySelector('[data-campo="anno-iva"]').textContent).toBe("2026");
+    const avanti = () => [...p.nodo.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Anno successivo");
+    const anno = () => p.nodo.querySelector('[data-campo="anno-iva"]').textContent;
+    expect(avanti(), "manca la freccia dell'anno").toBeTruthy();
+    // si parte dal 2026 (il trimestre da liquidare), quindi al 2027 ci si
+    // arriva — ed è l'unico passo in avanti possibile
+    await clicca(avanti());
+    expect(anno()).toBe("2027");
+    expect(avanti().disabled, "si può andare oltre l'anno in corso").toBe(true);
+    await p.smonta();
+  });
+
+  it("dentro l'anno si apre sul trimestre prima di quello in corso", async () => {
+    // 20 aprile: in corso il secondo, da liquidare il primo
+    fingiOggi(2027, 3, 20);
+    const p = await apri();
+    expect(p.nodo.querySelector('[data-campo="anno-iva"]').textContent).toBe("2027");
+    expect(p.testo()).toMatch(/Primo trimestre 2027/);
+    expect(p.nodo.querySelector('[data-campo="porta-al-trimestre-chiuso"]')).toBeNull();
     await p.smonta();
   });
 
   it("un trimestre che deve ancora cominciare lo dice, invece di «niente da liquidare»", async () => {
     fingiOggi(2027, 0, 1);
     const p = await apri();
+    // si apre sul 2026, dove sono tutti chiusi: la frase si legge
+    // passando all'anno in corso
+    expect(p.testo()).not.toMatch(/non è ancora cominciato/);
+    const avanti = [...p.nodo.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Anno successivo");
+    await clicca(avanti);
     expect(p.testo()).toMatch(/non è ancora cominciato/);
     await p.smonta();
   });
 
-  it("quando il trimestre da liquidare è già quello aperto, la riga non c'è", async () => {
-    // 20 aprile: in corso il secondo, da liquidare il primo. Aprendo il
-    // primo la riga deve sparire, o sarebbe una riga che c'è sempre.
+  it("premendo un altro trimestre la riga ricompare, e riporta indietro", async () => {
+    // 20 aprile: si apre sul primo trimestre. Premendo il riquadro del
+    // secondo — quello in corso — la riga deve tornare.
     fingiOggi(2027, 3, 20);
     const p = await apri();
-    const riga = p.nodo.querySelector('[data-campo="porta-al-trimestre-chiuso"]');
-    expect(riga).toBeTruthy();
-    await clicca(riga);
     expect(p.nodo.querySelector('[data-campo="porta-al-trimestre-chiuso"]')).toBeNull();
+    const secondo = [...p.nodo.querySelectorAll("button")].find((b) => (b.textContent || "").includes("Secondo trimestre"));
+    expect(secondo, "manca il riquadro del secondo trimestre").toBeTruthy();
+    await clicca(secondo);
+    const riga = p.nodo.querySelector('[data-campo="porta-al-trimestre-chiuso"]');
+    expect(riga, "la riga di ritorno non è ricomparsa").toBeTruthy();
+    await clicca(riga);
+    expect(p.testo()).toMatch(/Primo trimestre 2027/);
     await p.smonta();
   });
 });
@@ -139,6 +177,22 @@ describe("le guardie", () => {
     expect(SENZA_COMMENTI).toMatch(/\[annoIva, setAnnoIva\] = useState/);
     expect(SENZA_COMMENTI, "annoIva è tornato una const: l'anno non si può più muovere")
       .not.toMatch(/const annoIva = Number\(/);
+  });
+
+  it("si apre sul trimestre DA LIQUIDARE, non su quello in corso", () => {
+    // Il componente mostra fedelmente il trimestre che gli arriva: una
+    // prova montata non vedrebbe mai da dove viene il valore di partenza.
+    // Questo è il collegamento, ed è l'unico posto che lo guarda.
+    expect(SENZA_COMMENTI).toMatch(/useState\(\(\) => daLiquidare\?\.indice/);
+    expect(SENZA_COMMENTI, "il trimestre di partenza è tornato quello in corso")
+      .not.toMatch(/useState\(\(\) => Math\.floor\(\(new Date\(\)\.getMonth\(\)\) \/ 3\)\)/);
+    // e `daLiquidare` deve stare PRIMA dei due useState che lo leggono:
+    // in questo file una const usata prima della sua riga non dà un
+    // avviso, dà la pagina che non si apre (28/10, 19/11, 25/11)
+    const dich = SENZA_COMMENTI.indexOf("const daLiquidare = trimestreDaLiquidare(");
+    const uso = SENZA_COMMENTI.indexOf("useState(() => daLiquidare?.anno");
+    expect(dich).toBeGreaterThan(0);
+    expect(dich, "daLiquidare è dichiarato dopo il suo primo uso").toBeLessThan(uso);
   });
 
   it("la pagina NON scrive nessuna scadenza di versamento", () => {
